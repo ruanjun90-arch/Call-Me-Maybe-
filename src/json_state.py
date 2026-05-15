@@ -7,7 +7,7 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/05/14 22:49:28 by junruan             #+#    #+#            #
-#   Updated: 2026/05/15 17:53:32 by junruan            ###   ########.fr      #
+#   Updated: 2026/05/15 23:05:11 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
@@ -22,6 +22,13 @@ class JSONState(Enum):
     EXPECT_VALUE = "expect_value"
     STRING_VALUE_INSIDE = "string_value_inside"
     NUMBER_VALUE_INSIDE = "number_value_inside"
+    BOOL_AFTER_T = "bool_after_t"
+    BOOL_AFTER_TR = "bool_after_tr"
+    BOOL_AFTER_TRU = "bool_after_tru"
+    BOOL_AFTER_F = "bool_after_f"
+    BOOL_AFTER_FA = "bool_after_fa"
+    BOOL_AFTER_FAL = "bool_after_fal"
+    BOOL_AFTER_FALS = "bool_after_fals"
     VALUE_DONE = "value_done"
     AFTER_COMMA = "after_comma"
     END = "end"
@@ -46,19 +53,34 @@ class JSONStateMachine:
         if self.state == JSONState.KEY_INSIDE:
             return ALL_STRING_CHARS | {'"'}
         if self.state == JSONState.KEY_AFTER_CLOSE_QUOTE:
-            return {":", "}"} | WHITESPACE
+            return {":"} | WHITESPACE
         if self.state == JSONState.EXPECT_VALUE:
-            return {'"', '{'} | DIGITS | WHITESPACE
+            return {'"', '{', "t", "f"} | DIGITS | WHITESPACE
+        if self.state == JSONState.BOOL_AFTER_T:
+            return {"r"}
+        if self.state == JSONState.BOOL_AFTER_TR:
+            return {"u"}
+        if self.state == JSONState.BOOL_AFTER_TRU:
+            return {"e"}
+        if self.state == JSONState.BOOL_AFTER_F:
+            return {"a"}
+        if self.state == JSONState.BOOL_AFTER_FA:
+            return {"l"}
+        if self.state == JSONState.BOOL_AFTER_FAL:
+            return {"s"}
+        if self.state == JSONState.BOOL_AFTER_FALS:
+            return {"e"}
         if self.state == JSONState.STRING_VALUE_INSIDE:
-            return ALL_STRING_CHARS | WHITESPACE
+            return ALL_STRING_CHARS | {'"'}
         if self.state == JSONState.NUMBER_VALUE_INSIDE:
-            return DIGITS | WHITESPACE | {',', '"', "}"}
+            return DIGITS | WHITESPACE | {',', "}"}
         if self.state == JSONState.VALUE_DONE:
-            return {"}", ',', '"'} | WHITESPACE
+            return {"}", ','} | WHITESPACE
         if self.state == JSONState.AFTER_COMMA:
-            return WHITESPACE | {'"', "{"}
+            return WHITESPACE | {'"'}
         if self.state == JSONState.END:
             return {"}"}
+        return set()
 
     def feed(self, char: str) -> None:
         if char not in self.allowed_chars():
@@ -97,15 +119,45 @@ class JSONStateMachine:
             elif char == "{":
                 self.stack_depth += 1
                 self.state = JSONState.OBJECT_AFTER_OPEN_BRACE
+            elif char == "t":
+                self.state = JSONState.BOOL_AFTER_T
+            elif char == "f":
+                self.state = JSONState.BOOL_AFTER_F
+
+        elif self.state == JSONState.BOOL_AFTER_T:
+            if char == "r":
+                self.state = JSONState.BOOL_AFTER_TR
+
+        elif self.state == JSONState.BOOL_AFTER_TR:
+            if char == "u":
+                self.state = JSONState.BOOL_AFTER_TRU
+
+        elif self.state == JSONState.BOOL_AFTER_TRU:
+            if char == "e":
+                self.state = JSONState.VALUE_DONE
+
+        elif self.state == JSONState.BOOL_AFTER_F:
+            if char == "a":
+                self.state = JSONState.BOOL_AFTER_FA
+
+        elif self.state == JSONState.BOOL_AFTER_FA:
+            if char == "l":
+                self.state = JSONState.BOOL_AFTER_FAL
+
+        elif self.state == JSONState.BOOL_AFTER_FAL:
+            if char == "s":
+                self.state = JSONState.BOOL_AFTER_FALS
+
+        elif self.state == JSONState.BOOL_AFTER_FALS:
+            if char == "e":
+                self.state = JSONState.VALUE_DONE
 
         elif self.state == JSONState.STRING_VALUE_INSIDE:
             if char == '"':
                 self.state = JSONState.VALUE_DONE
 
         elif self.state == JSONState.NUMBER_VALUE_INSIDE:
-            if char == '"':
-                self.state = JSONState.VALUE_DONE
-            elif char == "}":
+            if char == "}":
                 self.stack_depth -= 1
                 if self.stack_depth == 0:
                     self.state = JSONState.END
@@ -117,9 +169,6 @@ class JSONStateMachine:
         elif self.state == JSONState.AFTER_COMMA:
             if char == '"':
                 self.state = JSONState.KEY_INSIDE
-            elif char == "{":
-                self.stack_depth += 1
-                self.state = JSONState.OBJECT_AFTER_OPEN_BRACE
 
         elif self.state == JSONState.VALUE_DONE:
             if char == ",":
