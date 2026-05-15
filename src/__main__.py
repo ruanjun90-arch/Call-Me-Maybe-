@@ -3,16 +3,11 @@ from src.json_state import JSONStateMachine
 
 
 def main() -> None:
-    machine = JSONStateMachine()
-    output = ""
-
-    while not machine.is_done():
-        allowed = machine.allowed_fragments()
-        fragment = allowed[0]
-        output += fragment
-        machine.advance(fragment)
-
-    print(output)
+    sm = JSONStateMachine()
+    for char in '{"a": 1, "b": 2}':
+        print(f"hello {char!r}", end=" ")
+        sm.feed(char)
+        print(f"-> state={sm.state.value}, depth={sm.stack_depth}")
 
 
 if __name__ == "__main__":

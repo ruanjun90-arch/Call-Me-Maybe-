@@ -7,7 +7,7 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/05/14 22:49:28 by junruan             #+#    #+#            #
-#   Updated: 2026/05/14 22:58:52 by junruan            ###   ########.fr      #
+#   Updated: 2026/05/15 17:53:32 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
@@ -16,67 +16,115 @@ from enum import Enum
 
 class JSONState(Enum):
     START = "start"
-    OPEN_OBJECT = "open_object"
-    NAME_KEY = "name_key"
-    NAME_COLON = "name_colon"
-    NAME_VALUE = "name_value"
-    COMMA = "comma"
-    PARAMETERS_KEY = "parameters_key"
-    PARAMETERS_COLON = "parameters_colon"
-    PARAMETERS_OBJECT = "parameters_object"
+    OBJECT_AFTER_OPEN_BRACE = "object_after_open_brace"
+    KEY_INSIDE = "key_inside"
+    KEY_AFTER_CLOSE_QUOTE = "key_after_close_quote"
+    EXPECT_VALUE = "expect_value"
+    STRING_VALUE_INSIDE = "string_value_inside"
+    NUMBER_VALUE_INSIDE = "number_value_inside"
+    VALUE_DONE = "value_done"
+    AFTER_COMMA = "after_comma"
     END = "end"
+
+
+# 全部 ASCII 可打印字符，排除 " 和 \
+ALL_STRING_CHARS = set(chr(c) for c in range(32, 127)) - {'"', '\\'}
+WHITESPACE = {" ", "\t", "\n"}
+DIGITS = set("0123456789")
 
 
 class JSONStateMachine:
     def __init__(self) -> None:
-        self.state = JSONState.START
+        self.state: JSONState = JSONState.START
+        self.stack_depth: int = 0    # ← 栈深度在这里
 
-    def allowed_fragments(self) -> list[str]:
+    def allowed_chars(self) -> set[str]:
         if self.state == JSONState.START:
-            return ["{"]
-        if self.state == JSONState.OPEN_OBJECT:
-            return ['"name"']
-        if self.state == JSONState.NAME_KEY:
-            return [":"]
-        if self.state == JSONState.NAME_COLON:
-            return ['"fn_add_numbers"']
-        if self.state == JSONState.NAME_VALUE:
-            return [","]
-        if self.state == JSONState.COMMA:
-            return ['"parameters"']
-        if self.state == JSONState.PARAMETERS_KEY:
-            return [":"]
-        if self.state == JSONState.PARAMETERS_COLON:
-            return ["{}"]
-        if self.state == JSONState.PARAMETERS_OBJECT:
-            return ["}"]
-        return []
+            return {"{"} | WHITESPACE
+        if self.state == JSONState.OBJECT_AFTER_OPEN_BRACE:
+            return {'"', "}"} | WHITESPACE
+        if self.state == JSONState.KEY_INSIDE:
+            return ALL_STRING_CHARS | {'"'}
+        if self.state == JSONState.KEY_AFTER_CLOSE_QUOTE:
+            return {":", "}"} | WHITESPACE
+        if self.state == JSONState.EXPECT_VALUE:
+            return {'"', '{'} | DIGITS | WHITESPACE
+        if self.state == JSONState.STRING_VALUE_INSIDE:
+            return ALL_STRING_CHARS | WHITESPACE
+        if self.state == JSONState.NUMBER_VALUE_INSIDE:
+            return DIGITS | WHITESPACE | {',', '"', "}"}
+        if self.state == JSONState.VALUE_DONE:
+            return {"}", ',', '"'} | WHITESPACE
+        if self.state == JSONState.AFTER_COMMA:
+            return WHITESPACE | {'"', "{"}
+        if self.state == JSONState.END:
+            return {"}"}
 
-    def advance(self, fragment: str) -> None:
-        allowed = self.allowed_fragments()
-        if fragment not in allowed:
+    def feed(self, char: str) -> None:
+        if char not in self.allowed_chars():
             raise ValueError(
-                f"Invalid fragment {fragment!r} for state {self.state.value}"
+                f"illegal value {char!r} in state {self.state.value}"
             )
 
         if self.state == JSONState.START:
-            self.state = JSONState.OPEN_OBJECT
-        elif self.state == JSONState.OPEN_OBJECT:
-            self.state = JSONState.NAME_KEY
-        elif self.state == JSONState.NAME_KEY:
-            self.state = JSONState.NAME_COLON
-        elif self.state == JSONState.NAME_COLON:
-            self.state = JSONState.NAME_VALUE
-        elif self.state == JSONState.NAME_VALUE:
-            self.state = JSONState.COMMA
-        elif self.state == JSONState.COMMA:
-            self.state = JSONState.PARAMETERS_KEY
-        elif self.state == JSONState.PARAMETERS_KEY:
-            self.state = JSONState.PARAMETERS_COLON
-        elif self.state == JSONState.PARAMETERS_COLON:
-            self.state = JSONState.PARAMETERS_OBJECT
-        elif self.state == JSONState.PARAMETERS_OBJECT:
-            self.state = JSONState.END
+            if char == "{":
+                self.state = JSONState.OBJECT_AFTER_OPEN_BRACE
+                self.stack_depth += 1
 
-    def is_done(self) -> bool:
-        return self.state == JSONState.END
+        elif self.state == JSONState.OBJECT_AFTER_OPEN_BRACE:
+            if char == '"':
+                self.state = JSONState.KEY_INSIDE
+            elif char == "}":
+                self.stack_depth -= 1
+                if self.stack_depth == 0:
+                    self.state = JSONState.END
+                else:
+                    self.state = JSONState.VALUE_DONE
+
+        elif self.state == JSONState.KEY_INSIDE:
+            if char == '"':
+                self.state = JSONState.KEY_AFTER_CLOSE_QUOTE
+
+        elif self.state == JSONState.KEY_AFTER_CLOSE_QUOTE:
+            if char == ":":
+                self.state = JSONState.EXPECT_VALUE
+
+        elif self.state == JSONState.EXPECT_VALUE:
+            if char == '"':
+                self.state = JSONState.STRING_VALUE_INSIDE
+            elif char in DIGITS:
+                self.state = JSONState.NUMBER_VALUE_INSIDE
+            elif char == "{":
+                self.stack_depth += 1
+                self.state = JSONState.OBJECT_AFTER_OPEN_BRACE
+
+        elif self.state == JSONState.STRING_VALUE_INSIDE:
+            if char == '"':
+                self.state = JSONState.VALUE_DONE
+
+        elif self.state == JSONState.NUMBER_VALUE_INSIDE:
+            if char == '"':
+                self.state = JSONState.VALUE_DONE
+            elif char == "}":
+                self.stack_depth -= 1
+                if self.stack_depth == 0:
+                    self.state = JSONState.END
+                else:
+                    self.state = JSONState.VALUE_DONE
+            elif char == ",":
+                self.state = JSONState.AFTER_COMMA
+
+        elif self.state == JSONState.AFTER_COMMA:
+            if char == '"':
+                self.state = JSONState.KEY_INSIDE
+            elif char == "{":
+                self.stack_depth += 1
+                self.state = JSONState.OBJECT_AFTER_OPEN_BRACE
+
+        elif self.state == JSONState.VALUE_DONE:
+            if char == ",":
+                self.state = JSONState.AFTER_COMMA
+            elif char == "}":
+                self.stack_depth -= 1
+                if self.stack_depth == 0:
+                    self.state = JSONState.END
