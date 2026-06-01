@@ -1,0 +1,13 @@
+[flake8]
+max-line-length = 88
+exclude =
+    .git,
+    __pycache__,
+    .venv,
+    .mypy_cache,
+    .pytest_cache,
+    .ruff_cache,
+    build,
+    dist,
+    *.egg-info,
+    llm_sdk

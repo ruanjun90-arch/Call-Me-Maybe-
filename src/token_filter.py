@@ -7,7 +7,7 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/05/16 11:05:40 by junruan             #+#    #+#            #
-#   Updated: 2026/05/16 14:48:57 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/01 08:57:06 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
@@ -30,11 +30,21 @@ class TokenFilter:
         token_str: str,
         state_machine: JSONStateMachine
     ) -> bool:
-        ...
+        sm_copy = deepcopy(state_machine)
+        try:
+            for char in token_str:
+                sm_copy.feed(char)
+            return True
+        except ValueError:
+            return False
 
-    def filter(
+    def mask_invalid_tokens(
         self,
         logits: list[float],
         state_machine: JSONStateMachine
     ) -> list[float]:
-        ...
+        for token_id in range(self.vocab_size):
+            token_str = self.id_to_token[token_id]
+            if not self.is_token_legal(token_str, state_machine):
+                logits[token_id] = float('-inf')
+        return logits

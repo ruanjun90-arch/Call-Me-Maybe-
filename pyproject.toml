@@ -3,11 +3,16 @@ name = "cmm-github"
 version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
-    "flake8>=7.3.0",
-    "huggingface-hub>=1.14.0",
-    "mypy>=2.0.0",
-    "numpy>=2.4.4",
-    "pydantic>=2.13.3",
-    "torch>=2.11.0",
-    "transformers>=5.8.0",
+    "numpy>=2.4",
+    "pydantic>=2.13",
+    "llm-sdk",
+]
+
+[tool.uv.sources]
+llm-sdk = { path = "llm_sdk", editable = true }
+
+[dependency-groups]
+dev = [
+    "flake8>=7.1.1",
+    "mypy>=1.0",
 ]
