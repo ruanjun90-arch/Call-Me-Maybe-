@@ -6,6 +6,7 @@ dependencies = [
     "numpy>=2.4",
     "pydantic>=2.13",
     "llm-sdk",
+    "accelerate>=1.13.0",
 ]
 
 [tool.uv.sources]
