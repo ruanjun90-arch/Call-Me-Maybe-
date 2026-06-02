@@ -7,12 +7,12 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/06/02 08:22:54 by junruan             #+#    #+#            #
-#   Updated: 2026/06/02 13:08:21 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/02 14:37:47 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
 from enum import Enum
-from typing import Any
+from typing import Any, List, Dict
 
 
 class SchemaPhase(Enum):
@@ -25,12 +25,12 @@ class SchemaPhase(Enum):
 
 
 class SchemaGuide:
-    def __init__(self, functions_def):
+    def __init__(self, functions_def: List[Dict[str, Any]]):
         self.functions = functions_def
         self.phase = SchemaPhase.NAME_KEY
         self.chosen_function: dict[str, Any] | None = None
-        self.remaining_params = []
-        self.current_key = ""
+        self.remaining_params: list[str] = []
+        self.current_key: str = ""
 
     def allowed_string(self) -> Any:
         if self.phase == SchemaPhase.NAME_KEY:
