@@ -7,7 +7,7 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/05/16 11:05:40 by junruan             #+#    #+#            #
-#   Updated: 2026/06/02 11:26:24 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/02 22:14:10 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
@@ -17,6 +17,17 @@ from src.schema_validator import SchemaGuide
 
 
 class TokenFilter:
+    """Token-level filter that masks logits for illegal or incompatible tokens.
+
+    The filter uses a vocabulary JSON (token->id mapping) to map token ids
+    back to strings and determine which tokens are valid given the current
+    JSON parsing `sm` and schema guide.
+
+    Attributes:
+        vocab_size: Number of tokens in the vocabulary.
+        id_to_token: Mapping from token id to token string.
+        first_char_to_ids: Mapping from first character to candidate ids.
+    """
     def __init__(self, vocab_path: str) -> None:
         with open(vocab_path, "r", encoding="utf-8") as file:
             vocab = json.load(file)
@@ -38,6 +49,18 @@ class TokenFilter:
         token_str: str,
         state_machine: JSONStateMachine
     ) -> bool:
+        """Check whether `token_str` can be legally consumed by `state_machine`.
+
+        This method temporarily advances the provided state machine to
+        validate the token and restores the machine state afterwards.
+
+        Args:
+            token_str: The candidate token string to validate.
+            state_machine: The `JSONStateMachine` instance used for checks.
+
+        Returns:
+            True if the token can be legally consumed; False otherwise.
+        """
         saved_state = state_machine.state
         saved_depth = state_machine.stack_depth
 
@@ -58,6 +81,21 @@ class TokenFilter:
         schema: SchemaGuide,
         buffer: str
     ) -> bool:
+        """Determine whether a token is compatible with the current schema.
+
+        The function examines the current JSON state and consults the
+        `SchemaGuide` to decide if `token_str` (or its prefix together with
+        `buffer`) is allowed.
+
+        Args:
+            token_str: Candidate token string.
+            sm: The `JSONStateMachine` reflecting parser state.
+            schema: The `SchemaGuide` describing allowed schema tokens.
+            buffer: Current accumulated token buffer (prefix seen so far).
+
+        Returns:
+            True if the token is compatible with the schema; False otherwise.
+        """
         if sm.state not in (
             JSONState.KEY_INSIDE,
             JSONState.STRING_VALUE_INSIDE
@@ -82,6 +120,17 @@ class TokenFilter:
         schema: SchemaGuide,
         buffer: str,
     ) -> list[float]:
+        """Mask logits for tokens that are invalid given current state/schema.
+
+        Args:
+            logits: List of raw logits indexed by token id.
+            sm: Current `JSONStateMachine`.
+            schema: Current `SchemaGuide` instance.
+            buffer: Accumulated token buffer used for prefix checks.
+
+        Returns:
+            A new logits list where invalid token positions are `-inf`.
+        """
         masked = [float('-inf')] * len(logits)
 
         allowed_chars = sm.allowed_chars()

@@ -17,5 +17,13 @@ from typing import Any
 
 
 def load_json_file(path: Path) -> Any:
+    """Load and parse a JSON file from disk.
+
+    Args:
+        path: Path to the JSON file to read.
+
+    Returns:
+        The parsed JSON content (could be dict, list, etc.).
+    """
     with path.open("r", encoding="utf-8") as file:
         return json.load(file)

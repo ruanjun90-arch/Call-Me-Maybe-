@@ -7,7 +7,7 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/06/02 08:22:54 by junruan             #+#    #+#            #
-#   Updated: 2026/06/02 14:37:47 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/02 22:14:10 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
@@ -25,6 +25,16 @@ class SchemaPhase(Enum):
 
 
 class SchemaGuide:
+    """Guide and validator for a simple function-calling schema.
+
+    The `SchemaGuide` walks through a function-calling schema (a list of
+    function definitions) and enforces allowed name/parameter tokens as the
+    generator emits them.
+
+    Args:
+        functions_def: List of function definition mappings as loaded from
+            the functions definition JSON file.
+    """
     def __init__(self, functions_def: List[Dict[str, Any]]):
         self.functions = functions_def
         self.phase = SchemaPhase.NAME_KEY
@@ -34,6 +44,11 @@ class SchemaGuide:
         self.current_key: str = ""
 
     def allowed_string(self) -> Any:
+        """Return allowed string tokens for the current schema phase.
+
+        The return type may be a list of allowed strings for matching or an
+        empty list when no further string tokens are expected.
+        """
         if self.phase == SchemaPhase.NAME_KEY:
             return ["name"]
         elif self.phase == SchemaPhase.NAME_VALUE:
@@ -51,6 +66,15 @@ class SchemaGuide:
             return []
 
     def feed(self, token_str: str) -> None:
+        """Consume a token string and advance the schema phase.
+
+        Args:
+            token_str: The token string emitted by the generator (without
+                surrounding quotes when appropriate).
+
+        Raises:
+            ValueError: If the token is invalid for the current schema phase.
+        """
         if self.phase != SchemaPhase.PARAM_VALUE:
             if token_str not in self.allowed_string():
                 raise ValueError(

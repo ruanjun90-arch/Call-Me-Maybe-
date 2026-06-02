@@ -7,7 +7,7 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/05/14 22:49:28 by junruan             #+#    #+#            #
-#   Updated: 2026/06/02 08:09:54 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/02 22:14:10 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
@@ -41,11 +41,28 @@ DIGITS = set("0123456789")
 
 
 class JSONStateMachine:
+    """A simple state machine for validating a constrained subset of JSON.
+
+    This state machine tracks parsing states for a limited JSON grammar used
+    by the project to validate streaming token input. It exposes methods to
+    query allowed characters in the current state and to feed characters to
+    advance the state.
+
+    Attributes:
+        state: Current `JSONState` of the machine.
+        stack_depth: Nesting depth of open JSON objects.
+    """
     def __init__(self) -> None:
         self.state: JSONState = JSONState.START
         self.stack_depth: int = 0
 
     def allowed_chars(self) -> set[str]:
+        """Return the set of characters allowed in the current state.
+
+        Returns:
+            A set of single-character strings that are valid next inputs for
+            the current machine state.
+        """
         if self.state == JSONState.START:
             return {"{"} | WHITESPACE
         if self.state == JSONState.OBJECT_AFTER_OPEN_BRACE:
@@ -83,6 +100,15 @@ class JSONStateMachine:
         return set()
 
     def feed(self, char: str) -> None:
+        """Advance the state machine by consuming a single character.
+
+        Args:
+            char: A single-character string to consume.
+
+        Raises:
+            ValueError: If the provided character is not allowed in the
+                current state.
+        """
         if char not in self.allowed_chars():
             raise ValueError(
                 f"illegal value {char!r} in state {self.state.value}"
