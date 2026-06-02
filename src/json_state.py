@@ -7,7 +7,7 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/05/14 22:49:28 by junruan             #+#    #+#            #
-#   Updated: 2026/06/01 23:24:25 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/02 08:09:54 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
@@ -43,7 +43,7 @@ DIGITS = set("0123456789")
 class JSONStateMachine:
     def __init__(self) -> None:
         self.state: JSONState = JSONState.START
-        self.stack_depth: int = 0    # ← 栈深度在这里
+        self.stack_depth: int = 0
 
     def allowed_chars(self) -> set[str]:
         if self.state == JSONState.START:
@@ -73,7 +73,7 @@ class JSONStateMachine:
         if self.state == JSONState.STRING_VALUE_INSIDE:
             return ALL_STRING_CHARS | {'"'}
         if self.state == JSONState.NUMBER_VALUE_INSIDE:
-            return DIGITS | WHITESPACE | {',', "}"}
+            return DIGITS | WHITESPACE | {',', "}", "."}
         if self.state == JSONState.VALUE_DONE:
             return {"}", ','} | WHITESPACE
         if self.state == JSONState.AFTER_COMMA:
@@ -165,6 +165,8 @@ class JSONStateMachine:
                     self.state = JSONState.VALUE_DONE
             elif char == ",":
                 self.state = JSONState.AFTER_COMMA
+            elif char == ".":
+                self.state = JSONState.NUMBER_VALUE_INSIDE
 
         elif self.state == JSONState.AFTER_COMMA:
             if char == '"':
