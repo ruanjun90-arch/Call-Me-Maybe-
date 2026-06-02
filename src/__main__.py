@@ -17,7 +17,7 @@ from typing import Any
 from pathlib import Path
 from typing import Protocol, Any
 
-from llm_sdk.llm_sdk import Small_LLM_Model
+from llm_sdk import Small_LLM_Model
 
 from src.io_utils import load_json_file
 from src.json_state import JSONState, JSONStateMachine
@@ -139,17 +139,17 @@ def main() -> None:
         description="Run the function-calling JSON generator."
     )
     parser.add_argument(
-        "--prompt",
+        "--output",
         help="Run one prompt instead of the full test set.",
     )
     parser.add_argument(
-        "--tests",
+        "--input",
         type=Path,
         default=DEFAULT_TESTS_PATH,
         help="Path to the prompt test file.",
     )
     parser.add_argument(
-        "--functions",
+        "--functions_definition",
         type=Path,
         default=DEFAULT_FUNCTIONS_PATH,
         help="Path to the function definitions file.",
