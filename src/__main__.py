@@ -7,7 +7,7 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/06/02 08:22:44 by junruan             #+#    #+#            #
-#   Updated: 2026/06/02 11:26:24 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/02 13:56:06 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
@@ -15,8 +15,9 @@ import argparse
 import json
 from typing import Any
 from pathlib import Path
+from typing import Protocol, Any
 
-from llm_sdk import Small_LLM_Model
+from llm_sdk.llm_sdk import Small_LLM_Model
 
 from src.io_utils import load_json_file
 from src.json_state import JSONState, JSONStateMachine
@@ -26,6 +27,18 @@ from src.token_filter import TokenFilter
 
 DEFAULT_TESTS_PATH = Path("data/input/function_calling_tests.json")
 DEFAULT_FUNCTIONS_PATH = Path("data/input/functions_definition.json")
+
+
+class LLMProtocol(Protocol):
+    def encode(self, text: str) -> Any: ...
+
+    def get_logits_from_input_ids(
+        self, input_ids: list[int]
+    ) -> list[float]: ...
+
+    def decode(self, ids: list[int]) -> str: ...
+
+    def get_path_to_vocab_file(self) -> str: ...
 
 
 def build_prompt(
@@ -47,12 +60,12 @@ def build_prompt(
 
 
 def generate_json(
-    model,
-    token_filter,
-    schema,
+    model: LLMProtocol,
+    token_filter: TokenFilter,
+    schema: SchemaGuide,
     prompt: str,
-    max_tokens: int = 200
-) -> Any:
+    max_tokens: int = 200,
+) -> str:
     input_ids = model.encode(prompt)
     if hasattr(input_ids, "tolist"):
         input_ids = input_ids.tolist()[0]
