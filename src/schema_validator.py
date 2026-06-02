@@ -7,7 +7,7 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/06/02 08:22:54 by junruan             #+#    #+#            #
-#   Updated: 2026/06/02 10:29:11 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/02 13:08:21 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
@@ -50,10 +50,11 @@ class SchemaGuide:
             return []
 
     def feed(self, token_str: str) -> None:
-        if token_str not in self.allowed_string():
-            raise ValueError(
-                f"illegal value {token_str!r} in state {self.phase.value}"
-            )
+        if self.phase != SchemaPhase.PARAM_VALUE:
+            if token_str not in self.allowed_string():
+                raise ValueError(
+                    f"illegal value {token_str!r} in state {self.phase.value}"
+                )
 
         if self.phase == SchemaPhase.NAME_KEY:
             self.phase = SchemaPhase.NAME_VALUE

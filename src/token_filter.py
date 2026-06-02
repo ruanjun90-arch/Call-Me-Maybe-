@@ -7,12 +7,13 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/05/16 11:05:40 by junruan             #+#    #+#            #
-#   Updated: 2026/06/02 07:41:46 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/02 11:26:24 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
 import json
-from src.json_state import JSONStateMachine
+from src.json_state import JSONStateMachine, JSONState
+from src.schema_validator import SchemaGuide
 
 
 class TokenFilter:
@@ -50,14 +51,40 @@ class TokenFilter:
             state_machine.state = saved_state
             state_machine.stack_depth = saved_depth
 
+    def is_schema_compatible(
+        self,
+        token_str: str,
+        sm: JSONStateMachine,
+        schema: SchemaGuide,
+        buffer: str
+    ) -> bool:
+        if sm.state not in (
+            JSONState.KEY_INSIDE,
+            JSONState.STRING_VALUE_INSIDE
+        ):
+            return True
+
+        allowed = schema.allowed_string()
+        if not isinstance(allowed, list):
+            return True
+
+        for char in token_str:
+            if char == '"':
+                return buffer in allowed
+            buffer += char
+
+        return any(s.startswith(buffer) for s in allowed)
+
     def mask_invalid_tokens(
         self,
         logits: list[float],
-        state_machine: JSONStateMachine
+        sm: JSONStateMachine,
+        schema: SchemaGuide,
+        buffer: str,
     ) -> list[float]:
         masked = [float('-inf')] * len(logits)
 
-        allowed_chars = state_machine.allowed_chars()
+        allowed_chars = sm.allowed_chars()
         candidates: list[int] = []
         for char in allowed_chars:
             ids = self.first_char_to_ids.get(char, [])
@@ -65,9 +92,13 @@ class TokenFilter:
                 candidates.append(x)
 
         for token_id in candidates:
-            if self.is_token_legal(
-                self.id_to_token[token_id], state_machine
-            ):
-                masked[token_id] = logits[token_id]
+            token_str = self.id_to_token[token_id]
+
+            if not self.is_token_legal(token_str, sm):
+                continue
+            if not self.is_schema_compatible(token_str, sm, schema, buffer):
+                continue
+
+            masked[token_id] = logits[token_id]
 
         return masked
