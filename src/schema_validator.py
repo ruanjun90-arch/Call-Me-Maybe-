@@ -29,7 +29,7 @@ class SchemaGuide:
         self.functions = functions_def
         self.phase = SchemaPhase.NAME_KEY
         self.chosen_function: dict[str, Any] | None = None
-        self.remaining_params = []
+        self.remaining_params = []functions_def
         self.current_key = ""
 
     def allowed_string(self) -> Any:

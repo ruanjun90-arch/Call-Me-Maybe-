@@ -13,6 +13,7 @@
 
 import argparse
 import json
+from typing import Any
 from pathlib import Path
 
 from llm_sdk import Small_LLM_Model
@@ -51,7 +52,7 @@ def generate_json(
     schema,
     prompt: str,
     max_tokens: int = 200
-) -> str:
+) -> Any:
     input_ids = model.encode(prompt)
     if hasattr(input_ids, "tolist"):
         input_ids = input_ids.tolist()[0]
