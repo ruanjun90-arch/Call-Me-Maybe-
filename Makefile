@@ -2,9 +2,10 @@
 
 PC = python3
 
-SET_UVCACHE =	UV_CACHE_DIR=/tmp/$(USER)/.cache/uv \
-				UV_PROJECT_ENVIRONMENT=/tmp/$(USER)/.venv \
-				HF_HOME=/tmp/$(USER)/.cache/huggingface \
+SET_UVCACHE =   UV_CACHE_DIR=/tmp/$(USER)/.cache/uv \
+                UV_PROJECT_ENVIRONMENT=/tmp/$(USER)/.venv \
+                UV_PYTHON_INSTALL_DIR=/tmp/$(USER)/.uv/python \
+                HF_HOME=/tmp/$(USER)/.cache/huggingface \
 
 install:
 	$(SET_UVCACHE) uv venv
