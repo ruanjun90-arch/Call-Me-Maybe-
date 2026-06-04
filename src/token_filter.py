@@ -7,12 +7,12 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/05/16 11:05:40 by junruan             #+#    #+#            #
-#   Updated: 2026/06/02 22:14:10 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/03 23:19:03 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
 import json
-from src.json_state import JSONStateMachine, JSONState
+from src.json_state import JSONState, JSONStateMachine, WHITESPACE
 from src.schema_validator import SchemaGuide
 
 
@@ -47,9 +47,9 @@ class TokenFilter:
     def is_token_legal(
         self,
         token_str: str,
-        state_machine: JSONStateMachine
+        sm: JSONStateMachine
     ) -> bool:
-        """Check whether `token_str` can be legally consumed by `state_machine`.
+        """Check whether `token_str` can be legally consumed by `state_machine`
 
         This method temporarily advances the provided state machine to
         validate the token and restores the machine state afterwards.
@@ -61,18 +61,18 @@ class TokenFilter:
         Returns:
             True if the token can be legally consumed; False otherwise.
         """
-        saved_state = state_machine.state
-        saved_depth = state_machine.stack_depth
+        saved_state = sm.state
+        saved_depth = sm.stack_depth
 
         try:
             for char in token_str:
-                state_machine.feed(char)
+                sm.feed(char)
             return True
         except ValueError:
             return False
         finally:
-            state_machine.state = saved_state
-            state_machine.stack_depth = saved_depth
+            sm.state = saved_state
+            sm.stack_depth = saved_depth
 
     def is_schema_compatible(
         self,
@@ -96,22 +96,49 @@ class TokenFilter:
         Returns:
             True if the token is compatible with the schema; False otherwise.
         """
-        if sm.state not in (
-            JSONState.KEY_INSIDE,
-            JSONState.STRING_VALUE_INSIDE
-        ):
+        saved_state = sm.state
+        saved_depth = sm.stack_depth
+
+        try:
+            for char in token_str:
+                old_state = sm.state
+
+                if old_state == JSONState.EXPECT_VALUE:
+                    allowed = schema.allowed_string()
+
+                    if isinstance(allowed, list) and allowed:
+                        if char != '"' and char not in WHITESPACE:
+                            return False
+
+                sm.feed(char)
+                new_state = sm.state
+
+                if old_state in (
+                    JSONState.KEY_INSIDE,
+                    JSONState.STRING_VALUE_INSIDE
+                ):
+                    allowed = schema.allowed_string()
+
+                    if new_state == old_state:
+                        buffer += char
+
+                        if isinstance(allowed, list):
+                            return any(
+                                value.startswith(buffer)
+                                for value in allowed
+                            )
+                    else:
+                        if isinstance(allowed, list):
+                            if buffer == "":
+                                return False
+                            if buffer not in allowed:
+                                return False
+
             return True
 
-        allowed = schema.allowed_string()
-        if not isinstance(allowed, list):
-            return True
-
-        for char in token_str:
-            if char == '"':
-                return buffer in allowed
-            buffer += char
-
-        return any(s.startswith(buffer) for s in allowed)
+        finally:
+            sm.state = saved_state
+            sm.stack_depth = saved_depth
 
     def mask_invalid_tokens(
         self,

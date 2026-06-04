@@ -7,20 +7,7 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/06/02 08:22:44 by junruan             #+#    #+#            #
-#   Updated: 2026/06/02 22:23:55 by junruan            ###   ########.fr      #
-#                                                                             #
-# ########################################################################### #
-
-#!/usr/bin/env python3
-# ########################################################################### #
-#   shebang: 1                                                                #
-#                                                          :::      ::::::::  #
-#   __main__.py                                          :+:      :+:    :+:  #
-#                                                      +:+ +:+         +:+    #
-#   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
-#                                                  +#+#+#+#+#+   +#+          #
-#   Created: 2026/06/02 08:22:44 by junruan             #+#    #+#            #
-#   Updated: 2026/06/02 21:47:08 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/03 23:23:26 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
@@ -126,8 +113,25 @@ def generate_json(
             buffer
         )
 
-        next_id = masked.index(max(masked))
+        best_logit = max(masked)
+
+        if best_logit == float("-inf"):
+            raise RuntimeError(
+                f"No valid token available: "
+                f"sm={sm.state.value}, "
+                f"schema={schema.phase.value}, "
+                f"buffer={buffer!r}"
+            )
+
+        next_id = masked.index(best_logit)
         token_str = token_filter.id_to_token[next_id]
+        print(
+            f"Token {len(generated_ids)+1}: {token_str!r}  "
+            f"| masked[next_id]={masked[next_id]}  "
+            f"| sm={sm.state.value}  "
+            f"| schema={schema.phase.value}  "
+            f"| buffer={buffer!r}"
+        )
 
         for char in token_str:
             old_state = sm.state
@@ -144,7 +148,13 @@ def generate_json(
                     schema.feed(buffer)
                     buffer = ""
 
-            if old_state == JSONState.NUMBER_VALUE_INSIDE:
+            if (
+                old_state == JSONState.EXPECT_VALUE
+                and new_state == JSONState.NUMBER_VALUE_INSIDE
+            ):
+                buffer += char
+
+            elif old_state == JSONState.NUMBER_VALUE_INSIDE:
                 if new_state == old_state:
                     buffer += char
                 else:
@@ -152,7 +162,6 @@ def generate_json(
                     buffer = ""
 
         generated_ids.append(next_id)
-        print(f"Token {len(generated_ids)}: {token_str!r}", flush=True)
         if sm.state == JSONState.END:
             break
 
@@ -188,7 +197,12 @@ def run_single_prompt(
         full_prompt,
         max_tokens=max_tokens
     )
-    return {"prompt": prompt, "result": result}
+    result_dict = json.loads(result)
+    return {
+        "prompt": prompt,
+        "name": result_dict["name"],
+        "parameters": result_dict["parameters"]
+    }
 
 
 def main() -> None:
