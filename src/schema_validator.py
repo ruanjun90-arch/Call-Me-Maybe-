@@ -7,7 +7,7 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/06/02 08:22:54 by junruan             #+#    #+#            #
-#   Updated: 2026/06/02 22:14:10 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/05 16:35:02 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
@@ -25,16 +25,6 @@ class SchemaPhase(Enum):
 
 
 class SchemaGuide:
-    """Guide and validator for a simple function-calling schema.
-
-    The `SchemaGuide` walks through a function-calling schema (a list of
-    function definitions) and enforces allowed name/parameter tokens as the
-    generator emits them.
-
-    Args:
-        functions_def: List of function definition mappings as loaded from
-            the functions definition JSON file.
-    """
     def __init__(self, functions_def: List[Dict[str, Any]]):
         self.functions = functions_def
         self.phase = SchemaPhase.NAME_KEY
@@ -42,6 +32,14 @@ class SchemaGuide:
 
         self.remaining_params: list[str] = []
         self.current_key: str = ""
+
+    def copy(self) -> "SchemaGuide":
+        duplicate = SchemaGuide(self.functions)
+        duplicate.phase = self.phase
+        duplicate.chosen_function = self.chosen_function
+        duplicate.remaining_params = list(self.remaining_params)
+        duplicate.current_key = self.current_key
+        return duplicate
 
     def allowed_string(self) -> Any:
         """Return allowed string tokens for the current schema phase.
@@ -61,9 +59,49 @@ class SchemaGuide:
             if self.chosen_function is None:
                 return []
             params = self.chosen_function["parameters"]
-            return params[self.current_key]["type"]
+            if params[self.current_key]["type"] == "number":
+                return []
+            elif params[self.current_key]["type"] == "string":
+                enum_values = params[self.current_key].get("enum")
+                if isinstance(enum_values, list):
+                    return [str(v) for v in enum_values]
+                return []
+            elif params[self.current_key]["type"] == "boolean":
+                return []
+            elif params[self.current_key]["type"] == "integer":
+                return []
+            elif params[self.current_key]["type"] == "array":
+                return []
         elif self.phase == SchemaPhase.DONE:
             return []
+
+    def allowed_literal(self) -> list[str]:
+        """Return allowed non-string JSON literal values for current phase."""
+        if self.phase != SchemaPhase.PARAM_VALUE:
+            return []
+        if self.chosen_function is None:
+            return []
+
+        params = self.chosen_function["parameters"]
+        if self.current_key not in params:
+            return []
+
+        param = params[self.current_key]
+        param_type = param.get("type")
+
+        if param_type == "boolean":
+            return ["true", "false"]
+
+        if param_type == "integer":
+            enum_values = param.get("enum")
+            if isinstance(enum_values, list):
+                integer_values: list[str] = []
+                for value in enum_values:
+                    if isinstance(value, int) and not isinstance(value, bool):
+                        integer_values.append(str(value))
+                return integer_values
+
+        return []
 
     def feed(self, token_str: str) -> None:
         """Consume a token string and advance the schema phase.
@@ -85,7 +123,8 @@ class SchemaGuide:
             self.phase = SchemaPhase.NAME_VALUE
         elif self.phase == SchemaPhase.NAME_VALUE:
             self.chosen_function = next(
-                f for f in self.functions if f["name"] == token_str
+                (f for f in self.functions if f["name"] == token_str),
+                None,
             )
             if self.chosen_function is None:
                 self.remaining_params = []

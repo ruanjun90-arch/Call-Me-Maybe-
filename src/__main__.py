@@ -7,7 +7,7 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/06/02 08:22:44 by junruan             #+#    #+#            #
-#   Updated: 2026/06/03 23:23:26 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/07 08:53:20 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
@@ -16,9 +16,10 @@ import json
 from pathlib import Path
 from typing import Protocol, Any
 
-from llm_sdk import Small_LLM_Model
+from llm_sdk import Small_LLM_Model  # type: ignore
 
 from src.io_utils import load_json_file
+from src.debug import DebugPrinter
 from src.json_state import JSONState, JSONStateMachine
 from src.schema_validator import SchemaGuide
 from src.token_filter import TokenFilter
@@ -65,11 +66,14 @@ def build_prompt(
         indent=2
     )
     return (
-        "You are a function-calling assistant. "
-        "Choose the best function from the list below:\n"
+        "You are a precise function selection assistant.\n"
+        "Choose exactly one tool from the list below to fulfill"
+        "the user request.\n"
+        "Respond or complete ONLY with a VALID raw JSON string "
+        "without any identations.\n\n"
         f"Available functions:\n{functions_block}\n"
         f"User request: {user_prompt}\n"
-        "Return only the JSON object."
+        "Response:"
     )
 
 
@@ -79,23 +83,8 @@ def generate_json(
     schema: SchemaGuide,
     prompt: str,
     max_tokens: int = 200,
+    debug: DebugPrinter | None = None,
 ) -> str:
-    """Generate a JSON string from the model constrained by the schema.
-
-    The generator repeatedly queries model logits, masks invalid tokens with
-    `token_filter`, and advances a `JSONStateMachine` until a JSON document
-    is completed or `max_tokens` is reached.
-
-    Args:
-        model: An object implementing `LLMProtocol`.
-        token_filter: Token filter used to mask logits for invalid tokens.
-        schema: `SchemaGuide` instance describing allowed schema tokens.
-        prompt: The full prompt to encode and feed to the model.
-        max_tokens: Maximum tokens to generate before stopping.
-
-    Returns:
-        A decoded string containing the generated JSON object.
-    """
     input_ids = model.encode(prompt)
     if hasattr(input_ids, "tolist"):
         input_ids = input_ids.tolist()[0]
@@ -103,9 +92,13 @@ def generate_json(
     sm = JSONStateMachine()
     generated_ids: list[int] = []
     buffer: str = ""
+    printer = debug or DebugPrinter(enabled=False)
 
     for _ in range(max_tokens):
+        current_index = len(generated_ids) + 1
         logits = model.get_logits_from_input_ids(input_ids + generated_ids)
+        allowed_chars = sm.allowed_chars()
+        allowed_strings = schema.allowed_string()
         masked = token_filter.mask_invalid_tokens(
             logits,
             sm,
@@ -116,6 +109,13 @@ def generate_json(
         best_logit = max(masked)
 
         if best_logit == float("-inf"):
+            printer.no_valid_token(
+                sm_state=sm.state.value,
+                schema_phase=schema.phase.value,
+                buffer=buffer,
+                allowed_chars=allowed_chars,
+                allowed_strings=allowed_strings,
+            )
             raise RuntimeError(
                 f"No valid token available: "
                 f"sm={sm.state.value}, "
@@ -125,17 +125,27 @@ def generate_json(
 
         next_id = masked.index(best_logit)
         token_str = token_filter.id_to_token[next_id]
-        print(
-            f"Token {len(generated_ids)+1}: {token_str!r}  "
-            f"| masked[next_id]={masked[next_id]}  "
-            f"| sm={sm.state.value}  "
-            f"| schema={schema.phase.value}  "
-            f"| buffer={buffer!r}"
+        printer.step(
+            token_index=current_index,
+            token=token_str,
+            sm_state=sm.state.value,
+            schema_phase=schema.phase.value,
+            buffer=buffer,
         )
+        printer.token("sm", token_str, valid=True, matched=True)
 
         for char in token_str:
             old_state = sm.state
-            sm.feed(char)
+            if not sm.feed_char(char):
+                printer.match(
+                    source="sm",
+                    expected=allowed_chars,
+                    actual=char,
+                    state=old_state.value,
+                )
+                raise ValueError(
+                    f"illegal value {char!r} in state {old_state.value}"
+                )
             new_state = sm.state
 
             if old_state in (
@@ -145,11 +155,21 @@ def generate_json(
                 if new_state == old_state:
                     buffer += char
                 else:
-                    schema.feed(buffer)
+                    printer.token("schema", buffer, valid=True, matched=True)
+                    try:
+                        schema.feed(buffer)
+                    except ValueError:
+                        printer.match(
+                            source="schema",
+                            expected=allowed_strings,
+                            actual=buffer,
+                            state=schema.phase.value,
+                        )
+                        raise
                     buffer = ""
 
             if (
-                old_state == JSONState.EXPECT_VALUE
+                old_state == JSONState.VALUE_START
                 and new_state == JSONState.NUMBER_VALUE_INSIDE
             ):
                 buffer += char
@@ -158,7 +178,17 @@ def generate_json(
                 if new_state == old_state:
                     buffer += char
                 else:
-                    schema.feed(buffer)
+                    printer.token("schema", buffer, valid=True, matched=True)
+                    try:
+                        schema.feed(buffer)
+                    except ValueError:
+                        printer.match(
+                            source="schema",
+                            expected=allowed_strings,
+                            actual=buffer,
+                            state=schema.phase.value,
+                        )
+                        raise
                     buffer = ""
 
         generated_ids.append(next_id)
@@ -174,6 +204,7 @@ def run_single_prompt(
     functions_definition: list[dict[str, object]],
     prompt: str,
     max_tokens: int,
+    debug: DebugPrinter | None = None,
 ) -> dict[str, str]:
     """Run generation for a single user prompt and return structured result.
 
@@ -195,7 +226,8 @@ def run_single_prompt(
         token_filter,
         schema,
         full_prompt,
-        max_tokens=max_tokens
+        max_tokens=max_tokens,
+        debug=debug,
     )
     result_dict = json.loads(result)
     return {
@@ -242,12 +274,18 @@ def main() -> None:
         default=200,
         help="Maximum number of generated tokens per sample.",
     )
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="Print colored token and schema debugging output.",
+    )
     args = parser.parse_args()
 
     model = Small_LLM_Model()
     vocab_path = model.get_path_to_vocab_file()
     token_filter = TokenFilter(vocab_path)
     functions_definition = load_json_file(args.functions_definition)
+    debug = DebugPrinter(enabled=args.debug)
 
     if args.prompt is not None:
         payload = run_single_prompt(
@@ -256,6 +294,7 @@ def main() -> None:
             functions_definition,
             args.prompt,
             args.max_tokens,
+            debug=debug,
         )
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return
@@ -271,6 +310,7 @@ def main() -> None:
                 functions_definition,
                 prompt,
                 args.max_tokens,
+                debug=debug,
             )
         )
 

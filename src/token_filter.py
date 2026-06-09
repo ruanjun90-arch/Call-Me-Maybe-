@@ -7,13 +7,13 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/05/16 11:05:40 by junruan             #+#    #+#            #
-#   Updated: 2026/06/03 23:19:03 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/07 08:54:27 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
 import json
 from src.json_state import JSONState, JSONStateMachine, WHITESPACE
-from src.schema_validator import SchemaGuide
+from src.schema_validator import SchemaGuide, SchemaPhase
 
 
 class TokenFilter:
@@ -49,30 +49,12 @@ class TokenFilter:
         token_str: str,
         sm: JSONStateMachine
     ) -> bool:
-        """Check whether `token_str` can be legally consumed by `state_machine`
 
-        This method temporarily advances the provided state machine to
-        validate the token and restores the machine state afterwards.
-
-        Args:
-            token_str: The candidate token string to validate.
-            state_machine: The `JSONStateMachine` instance used for checks.
-
-        Returns:
-            True if the token can be legally consumed; False otherwise.
-        """
-        saved_state = sm.state
-        saved_depth = sm.stack_depth
-
-        try:
-            for char in token_str:
-                sm.feed(char)
-            return True
-        except ValueError:
-            return False
-        finally:
-            sm.state = saved_state
-            sm.stack_depth = saved_depth
+        working = sm.copy()
+        for char in token_str:
+            if not working.feed_char(char):
+                return False
+        return True
 
     def is_schema_compatible(
         self,
@@ -81,64 +63,96 @@ class TokenFilter:
         schema: SchemaGuide,
         buffer: str
     ) -> bool:
-        """Determine whether a token is compatible with the current schema.
 
-        The function examines the current JSON state and consults the
-        `SchemaGuide` to decide if `token_str` (or its prefix together with
-        `buffer`) is allowed.
+        sm_working = sm.copy()
+        schema_working = schema.copy()
 
-        Args:
-            token_str: Candidate token string.
-            sm: The `JSONStateMachine` reflecting parser state.
-            schema: The `SchemaGuide` describing allowed schema tokens.
-            buffer: Current accumulated token buffer (prefix seen so far).
+        for index, char in enumerate(token_str):
+            old_state = sm_working.state
+            allowed = schema_working.allowed_string()
+            allowed_literal = schema_working.allowed_literal()
 
-        Returns:
-            True if the token is compatible with the schema; False otherwise.
-        """
-        saved_state = sm.state
-        saved_depth = sm.stack_depth
+            if schema_working.phase == SchemaPhase.DONE:
+                if char not in WHITESPACE and char != "}":
+                    return False
 
-        try:
-            for char in token_str:
-                old_state = sm.state
+            if old_state == JSONState.VALUE_START:
+                if schema_working.phase == SchemaPhase.PARAM_KEY:
+                    if char != "{" and char not in WHITESPACE:
+                        return False
+                elif allowed_literal:
+                    if (
+                        char not in WHITESPACE
+                        and not any(value.startswith(char) for value in allowed_literal)
+                    ):
+                        return False
+                elif isinstance(allowed, list) and allowed:
+                    if char != '"' and char not in WHITESPACE:
+                        return False
 
-                if old_state == JSONState.EXPECT_VALUE:
-                    allowed = schema.allowed_string()
+            if not sm_working.feed_char(char):
+                return False
+            new_state = sm_working.state
 
-                    if isinstance(allowed, list) and allowed:
-                        if char != '"' and char not in WHITESPACE:
-                            return False
-
-                sm.feed(char)
-                new_state = sm.state
-
-                if old_state in (
-                    JSONState.KEY_INSIDE,
-                    JSONState.STRING_VALUE_INSIDE
+            if (
+                old_state in (
+                    JSONState.NUMBER_VALUE_INSIDE,
+                    JSONState.BOOL_VALUE_INSIDE
+                )
+                and new_state != old_state
+            ):
+                literal_value = sm_working.value_buffer
+                if allowed_literal and literal_value not in allowed_literal:
+                    return False
+                try:
+                    schema_working.feed(literal_value)
+                except ValueError:
+                    return False
+                if (
+                    schema_working.phase == SchemaPhase.DONE
+                    and any(
+                        rest_char not in WHITESPACE and rest_char != "}"
+                        for rest_char in token_str[index + 1:]
+                    )
                 ):
-                    allowed = schema.allowed_string()
+                    return False
 
-                    if new_state == old_state:
-                        buffer += char
+            if old_state in (
+                JSONState.KEY_INSIDE,
+                JSONState.STRING_VALUE_INSIDE
+            ):
+                if old_state == JSONState.KEY_INSIDE and isinstance(allowed, list) and not allowed and char != '"':
+                    return False
+                if new_state == old_state:
+                    buffer += char
 
-                        if isinstance(allowed, list):
-                            return any(
-                                value.startswith(buffer)
-                                for value in allowed
-                            )
-                    else:
-                        if isinstance(allowed, list):
-                            if buffer == "":
-                                return False
-                            if buffer not in allowed:
-                                return False
+                    if old_state == JSONState.STRING_VALUE_INSIDE and isinstance(allowed, list) and not allowed:
+                        continue
 
-            return True
+                    if isinstance(allowed, list):
 
-        finally:
-            sm.state = saved_state
-            sm.stack_depth = saved_depth
+                        if not any(value.startswith(buffer) for value in allowed):
+                            return False
+                else:
+                    if isinstance(allowed, list) and not (old_state == JSONState.STRING_VALUE_INSIDE and not allowed):
+                        if buffer == "":
+                            return False
+                        if buffer not in allowed:
+                            return False
+                    try:
+                        schema_working.feed(buffer)
+                    except ValueError:
+                        return False
+                    if (
+                        schema_working.phase == SchemaPhase.DONE
+                        and any(
+                            rest_char not in WHITESPACE and rest_char != "}"
+                            for rest_char in token_str[index + 1:]
+                        )
+                    ):
+                        return False
+
+        return True
 
     def mask_invalid_tokens(
         self,

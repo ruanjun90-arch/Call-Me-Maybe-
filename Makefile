@@ -1,4 +1,4 @@
-.PHONY: install run debug clean lint lint-strict
+.PHONY: install run run-debug debug clean lint lint-strict
 
 PC = python3
 
@@ -15,7 +15,10 @@ sync:
 	$(SET_UVCACHE) uv sync
 
 run:
-	$(SET_UVCACHE) uv run python -m src
+	$(SET_UVCACHE) uv run python -m src $(ARGS)
+
+run-debug:
+	$(SET_UVCACHE) uv run python -m src --debug$(ARGS)
 
 debug:
 	uv run python -m pdb -m src
