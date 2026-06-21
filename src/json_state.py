@@ -7,11 +7,17 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/05/14 22:49:28 by junruan             #+#    #+#            #
-#   Updated: 2026/06/07 08:57:43 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/21 14:35:34 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
 from enum import Enum
+from pydantic import BaseModel, ConfigDict
+
+
+ALL_STRING_CHARS = set(chr(c) for c in range(32, 127)) - {'"', '\\'}
+WHITESPACE = {" ", "\t", "\n"}
+DIGITS = set("0123456789")
 
 
 class JSONState(str, Enum):
@@ -34,21 +40,16 @@ class JSONState(str, Enum):
     INVALID = "invalid"
 
 
-# 全部 ASCII 可打印字符，排除 " 和 \
-ALL_STRING_CHARS = set(chr(c) for c in range(32, 127)) - {'"', '\\'}
-WHITESPACE = {" ", "\t", "\n"}
-DIGITS = set("0123456789")
+class JSONStateMachine(BaseModel):
+    model_config = ConfigDict(arbitrary_types_allowed=True)
 
-
-class JSONStateMachine:
-    def __init__(self) -> None:
-        self.state: JSONState = JSONState.START
-        self.stack_depth: int = 0
-        self.key_buffer: str = ""
-        self.value_buffer: str = ""
-        self.in_string_escape: bool = False
-        self.bool_target: str | None = None
-        self.bool_index: int = 0
+    state: JSONState = JSONState.START
+    stack_depth: int = 0
+    key_buffer: str = ""
+    value_buffer: str = ""
+    in_string_escape: bool = False
+    bool_target: str | None = None
+    bool_index: int = 0
 
     def allowed_chars(self) -> set[str]:
         if self.state == JSONState.START:
@@ -69,7 +70,9 @@ class JSONStateMachine:
         if self.state == JSONState.NUMBER_VALUE_INSIDE:
             return DIGITS | WHITESPACE | {",", "}", ".", "e", "E", "+", "-"}
         if self.state == JSONState.BOOL_VALUE_INSIDE:
-            if self.bool_target is not None and self.bool_index < len(self.bool_target):
+            if self.bool_target is not None and self.bool_index < len(
+                self.bool_target
+            ):
                 return {self.bool_target[self.bool_index]}
             return set()
         if self.state == JSONState.AFTER_VALUE:
@@ -80,16 +83,8 @@ class JSONStateMachine:
             return WHITESPACE
         return set()
 
-    def copy(self) -> "JSONStateMachine":
-        duplicate = JSONStateMachine()
-        duplicate.state = self.state
-        duplicate.stack_depth = self.stack_depth
-        duplicate.key_buffer = self.key_buffer
-        duplicate.value_buffer = self.value_buffer
-        duplicate.in_string_escape = self.in_string_escape
-        duplicate.bool_target = self.bool_target
-        duplicate.bool_index = self.bool_index
-        return duplicate
+    def clone(self) -> "JSONStateMachine":
+        return self.model_copy(deep=True)
 
     def feed_char(self, char: str) -> bool:
         if self.state == JSONState.START:
