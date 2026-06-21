@@ -7,7 +7,7 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/05/09 19:48:08 by junruan             #+#    #+#            #
-#   Updated: 2026/06/21 14:14:51 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/21 18:10:19 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
@@ -33,4 +33,3 @@ def load_json_file(path: Path) -> Any:
     except json.decoder.JSONDecodeError:
         print(f"Error: File '{path}' contains invalid JSON.")
         raise
-
