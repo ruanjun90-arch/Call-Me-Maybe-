@@ -7,7 +7,7 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/06/02 08:22:44 by junruan             #+#    #+#            #
-#   Updated: 2026/06/07 08:53:20 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/21 20:43:46 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
@@ -16,9 +16,9 @@ import json
 from pathlib import Path
 from typing import Protocol, Any
 
-from llm_sdk import Small_LLM_Model  # type: ignore
+from llm_sdk import Small_LLM_Model
 
-from src.io_utils import load_json_file
+from src.io_utils import load_json_file, load_vocabulary
 from src.debug import DebugPrinter
 from src.json_state import JSONState, JSONStateMachine
 from src.schema_validator import SchemaGuide
@@ -36,15 +36,48 @@ class LLMProtocol(Protocol):
     Implementations must provide encoding/decoding and logits extraction
     methods used by the token generation logic.
     """
-    def encode(self, text: str) -> Any: ...
+    def encode(self, text: str) -> Any:
+        """Encode raw text into model-specific token ids.
+
+        Args:
+            text: Prompt text to encode.
+
+        Returns:
+            A model-specific container of token ids.
+        """
+        ...
 
     def get_logits_from_input_ids(
         self, input_ids: list[int]
-    ) -> list[float]: ...
+    ) -> list[float]:
+        """Return next-token logits for the provided token sequence.
 
-    def decode(self, ids: list[int]) -> str: ...
+        Args:
+            input_ids: The token ids already present in the prompt/output.
 
-    def get_path_to_vocab_file(self) -> str: ...
+        Returns:
+            A list of logits indexed by vocabulary token id.
+        """
+        ...
+
+    def decode(self, ids: list[int]) -> str:
+        """Decode token ids back into text.
+
+        Args:
+            ids: Token ids to decode.
+
+        Returns:
+            The decoded text string.
+        """
+        ...
+
+    def get_path_to_vocab_file(self) -> str:
+        """Return the local path to the tokenizer vocabulary file.
+
+        Returns:
+            The filesystem path to the vocabulary JSON file.
+        """
+        ...
 
 
 def build_prompt(
@@ -63,15 +96,23 @@ def build_prompt(
     functions_block = json.dumps(
         functions_definition,
         ensure_ascii=False,
-        indent=2
+        indent=None
     )
     return (
         "You are a precise function selection assistant.\n"
-        "Choose exactly one tool from the list below to fulfill"
-        "the user request.\n"
-        "Respond or complete ONLY with a VALID raw JSON string "
-        "without any identations.\n\n"
-        f"Available functions:\n{functions_block}\n"
+        "Choose exactly one function from the list below "
+        "to fulfill the user request.\n"
+        "Extract argument values exactly as they appear "
+        "in the user request. Preserve spaces, punctuation and casing.\n"
+        "Respond ONLY with a valid JSON object using this format:\n"
+        '{"name": "<function_name>", '
+        '"parameters": {<argument_name>: <value>, ...}}\n'
+        "Do not add any indentation or extra text.\n\n"
+        "Example:\n"
+        'User request: What is the sum of 40 and 2?\n'
+        'Response:{"name": "fn_add_numbers", '
+        '"parameters": {"a": 40.0, "b": 2.0}}\n\n'
+        f"Available functions:\n{functions_block}\n\n"
         f"User request: {user_prompt}\n"
         "Response:"
     )
@@ -85,6 +126,24 @@ def generate_json(
     max_tokens: int = 200,
     debug: DebugPrinter | None = None,
 ) -> str:
+    """Generate one constrained JSON response from the model.
+
+    Args:
+        model: Model used to score the next token.
+        token_filter: Token filter enforcing JSON and schema constraints.
+        schema: Schema guide tracking semantic progress in the output object.
+        prompt: Prompt string sent to the model.
+        max_tokens: Maximum number of tokens to generate.
+        debug: Optional debug printer for token-by-token tracing.
+
+    Returns:
+        The generated JSON string.
+
+    Raises:
+        RuntimeError: If no valid token remains for the current state.
+        ValueError: If a generated token violates the JSON state machine or
+            schema.
+    """
     input_ids = model.encode(prompt)
     if hasattr(input_ids, "tolist"):
         input_ids = input_ids.tolist()[0]
@@ -118,9 +177,12 @@ def generate_json(
             )
             raise RuntimeError(
                 f"No valid token available: "
-                f"sm={sm.state.value}, "
-                f"schema={schema.phase.value}, "
-                f"buffer={buffer!r}"
+                "State Machine:"
+                f"{sm.state.value}, "
+                "Schema:"
+                f"{schema.phase.value}, "
+                "buffer:"
+                f"{buffer!r}"
             )
 
         next_id = masked.index(best_logit)
@@ -214,17 +276,17 @@ def run_single_prompt(
         functions_definition: List of function metadata.
         prompt: The user prompt string.
         max_tokens: Maximum tokens to generate.
+        debug: Optional debug printer for verbose token tracing.
 
     Returns:
-        A dict with keys `prompt` and `result` giving the input and the
-        generated JSON string respectively.
+        A dictionary containing the original prompt, the chosen function name,
+        and the extracted parameters.
     """
     full_prompt = build_prompt(functions_definition, prompt)
-    schema = SchemaGuide(functions_definition)
     result = generate_json(
         model,
         token_filter,
-        schema,
+        SchemaGuide(functions=functions_definition),
         full_prompt,
         max_tokens=max_tokens,
         debug=debug,
@@ -282,8 +344,13 @@ def main() -> None:
     args = parser.parse_args()
 
     model = Small_LLM_Model()
-    vocab_path = model.get_path_to_vocab_file()
-    token_filter = TokenFilter(vocab_path)
+    vocab_path = Path(model.get_path_to_vocab_file())
+    vocab_size, id_to_token, first_char_to_ids = load_vocabulary(vocab_path)
+    token_filter = TokenFilter(
+        vocab_size=vocab_size,
+        id_to_token=id_to_token,
+        first_char_to_ids=first_char_to_ids,
+    )
     functions_definition = load_json_file(args.functions_definition)
     debug = DebugPrinter(enabled=args.debug)
 

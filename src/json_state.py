@@ -7,7 +7,7 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/05/14 22:49:28 by junruan             #+#    #+#            #
-#   Updated: 2026/06/21 14:43:25 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/21 21:02:28 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
@@ -52,6 +52,11 @@ class JSONStateMachine(BaseModel):
     bool_index: int = 0
 
     def allowed_chars(self) -> set[str]:
+        """Return the set of characters legal in the current JSON state.
+
+        Returns:
+            A set of single-character strings accepted by the current state.
+        """
         if self.state == JSONState.START:
             return {"{"} | WHITESPACE
         if self.state in {
@@ -66,7 +71,7 @@ class JSONStateMachine(BaseModel):
         if self.state == JSONState.VALUE_START:
             return {'"', '{', '-', "t", "f"} | DIGITS | WHITESPACE
         if self.state == JSONState.STRING_VALUE_INSIDE:
-            return ALL_STRING_CHARS | {'"', '\\'}
+            return ALL_STRING_CHARS | {'"', '\\'} | {'Ġ'}
         if self.state == JSONState.NUMBER_VALUE_INSIDE:
             return DIGITS | WHITESPACE | {",", "}", ".", "e", "E", "+", "-"}
         if self.state == JSONState.BOOL_VALUE_INSIDE:
@@ -84,9 +89,23 @@ class JSONStateMachine(BaseModel):
         return set()
 
     def clone(self) -> "JSONStateMachine":
+        """Return a deep copy of the state machine.
+
+        Returns:
+            A cloned ``JSONStateMachine`` with independent mutable state.
+        """
         return self.model_copy(deep=True)
 
     def feed_char(self, char: str) -> bool:
+        """Consume one character and advance the JSON state machine.
+
+        Args:
+            char: The next character to process.
+
+        Returns:
+            ``True`` if the character is valid in the current state, otherwise
+            ``False``.
+        """
         if self.state == JSONState.START:
             return self._from_start(char)
 
@@ -123,9 +142,25 @@ class JSONStateMachine(BaseModel):
         return False
 
     def _from_key_start(self, char: str) -> bool:
+        """Handle transitions from the key-start state.
+
+        Args:
+            char: Character being consumed.
+
+        Returns:
+            ``True`` if the transition is valid, otherwise ``False``.
+        """
         return self._from_after_lbrace(char)
 
     def _from_start(self, char: str) -> bool:
+        """Handle transitions from the initial JSON state.
+
+        Args:
+            char: Character being consumed.
+
+        Returns:
+            ``True`` if the transition is valid, otherwise ``False``.
+        """
         if char.isspace():
             return True
 
@@ -138,6 +173,14 @@ class JSONStateMachine(BaseModel):
         return False
 
     def _from_after_lbrace(self, char: str) -> bool:
+        """Handle transitions right after an opening brace.
+
+        Args:
+            char: Character being consumed.
+
+        Returns:
+            ``True`` if the transition is valid, otherwise ``False``.
+        """
         if char.isspace():
             return True
 
@@ -158,6 +201,14 @@ class JSONStateMachine(BaseModel):
         return False
 
     def _from_key_inside(self, char: str) -> bool:
+        """Handle transitions while parsing an object key string.
+
+        Args:
+            char: Character being consumed.
+
+        Returns:
+            ``True`` if the transition is valid, otherwise ``False``.
+        """
         if char == '"':
             self.state = JSONState.AFTER_KEY
             return True
@@ -166,6 +217,14 @@ class JSONStateMachine(BaseModel):
         return True
 
     def _from_after_key(self, char: str) -> bool:
+        """Handle transitions between a key and its value separator.
+
+        Args:
+            char: Character being consumed.
+
+        Returns:
+            ``True`` if the transition is valid, otherwise ``False``.
+        """
         if char.isspace():
             return True
 
@@ -177,6 +236,14 @@ class JSONStateMachine(BaseModel):
         return False
 
     def _from_value_start(self, char: str) -> bool:
+        """Handle transitions at the start of a JSON value.
+
+        Args:
+            char: Character being consumed.
+
+        Returns:
+            ``True`` if the transition is valid, otherwise ``False``.
+        """
         if char.isspace():
             return True
 
@@ -213,6 +280,14 @@ class JSONStateMachine(BaseModel):
         return False
 
     def _from_string_value_inside(self, char: str) -> bool:
+        """Handle transitions while parsing a string value.
+
+        Args:
+            char: Character being consumed.
+
+        Returns:
+            ``True`` if the transition is valid, otherwise ``False``.
+        """
         if self.in_string_escape:
             self.value_buffer += char
             self.in_string_escape = False
@@ -230,6 +305,14 @@ class JSONStateMachine(BaseModel):
         return True
 
     def _from_number_value_inside(self, char: str) -> bool:
+        """Handle transitions while parsing a numeric value.
+
+        Args:
+            char: Character being consumed.
+
+        Returns:
+            ``True`` if the transition is valid, otherwise ``False``.
+        """
         if char.isdigit() or char in ".eE+-":
             self.value_buffer += char
             return True
@@ -246,6 +329,14 @@ class JSONStateMachine(BaseModel):
         return False
 
     def _from_bool_value_inside(self, char: str) -> bool:
+        """Handle transitions while parsing a boolean literal.
+
+        Args:
+            char: Character being consumed.
+
+        Returns:
+            ``True`` if the transition is valid, otherwise ``False``.
+        """
         if self.bool_target is None:
             self.state = JSONState.INVALID
             return False
@@ -268,6 +359,14 @@ class JSONStateMachine(BaseModel):
         return True
 
     def _from_after_value(self, char: str) -> bool:
+        """Handle transitions after a complete JSON value.
+
+        Args:
+            char: Character being consumed.
+
+        Returns:
+            ``True`` if the transition is valid, otherwise ``False``.
+        """
         if char.isspace():
             return True
 
@@ -287,6 +386,14 @@ class JSONStateMachine(BaseModel):
         return False
 
     def _from_after_comma(self, char: str) -> bool:
+        """Handle transitions after a comma between object members.
+
+        Args:
+            char: Character being consumed.
+
+        Returns:
+            ``True`` if the transition is valid, otherwise ``False``.
+        """
         if char.isspace():
             return True
 
@@ -299,6 +406,14 @@ class JSONStateMachine(BaseModel):
         return False
 
     def feed_token(self, token: str) -> bool:
+        """Consume a multi-character token one character at a time.
+
+        Args:
+            token: Token string to feed through the state machine.
+
+        Returns:
+            ``True`` if every character is valid, otherwise ``False``.
+        """
         for char in token:
             if not self.feed_char(char):
                 return False

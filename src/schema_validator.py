@@ -7,12 +7,13 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/06/02 08:22:54 by junruan             #+#    #+#            #
-#   Updated: 2026/06/05 16:35:02 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/21 20:21:51 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
 from enum import Enum
-from typing import Any, List, Dict
+from typing import Any
+from pydantic import BaseModel, ConfigDict
 
 
 class SchemaPhase(Enum):
@@ -24,28 +25,30 @@ class SchemaPhase(Enum):
     DONE = "done"
 
 
-class SchemaGuide:
-    def __init__(self, functions_def: List[Dict[str, Any]]):
-        self.functions = functions_def
-        self.phase = SchemaPhase.NAME_KEY
-        self.chosen_function: dict[str, Any] | None = None
+class SchemaGuide(BaseModel):
+    model_config = ConfigDict(arbitrary_types_allowed=True)
 
-        self.remaining_params: list[str] = []
-        self.current_key: str = ""
+    functions: list[dict[str, Any]]
+    phase: SchemaPhase = SchemaPhase.NAME_KEY
+    chosen_function: dict[str, Any] | None = None
 
-    def copy(self) -> "SchemaGuide":
-        duplicate = SchemaGuide(self.functions)
-        duplicate.phase = self.phase
-        duplicate.chosen_function = self.chosen_function
-        duplicate.remaining_params = list(self.remaining_params)
-        duplicate.current_key = self.current_key
-        return duplicate
+    remaining_params: list[str] = []
+    current_key: str = ""
+
+    def clone(self) -> "SchemaGuide":
+        """Return a deep copy of the current schema guide.
+
+        Returns:
+            A cloned ``SchemaGuide`` instance with independent mutable state.
+        """
+        return self.model_copy(deep=True)
 
     def allowed_string(self) -> Any:
         """Return allowed string tokens for the current schema phase.
 
-        The return type may be a list of allowed strings for matching or an
-        empty list when no further string tokens are expected.
+        Returns:
+            A list of allowed strings for the current phase, or an empty list
+            when no constrained string values are expected.
         """
         if self.phase == SchemaPhase.NAME_KEY:
             return ["name"]
@@ -76,7 +79,12 @@ class SchemaGuide:
             return []
 
     def allowed_literal(self) -> list[str]:
-        """Return allowed non-string JSON literal values for current phase."""
+        """Return allowed non-string JSON literal values for the phase.
+
+        Returns:
+            A list of allowed literal spellings such as ``"true"`` or
+            integer enum values represented as strings.
+        """
         if self.phase != SchemaPhase.PARAM_VALUE:
             return []
         if self.chosen_function is None:

@@ -7,39 +7,64 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/06/05 09:17:02 by junruan             #+#    #+#            #
-#   Updated: 2026/06/05 09:51:14 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/21 19:49:28 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
 from __future__ import annotations
 
 from collections.abc import Iterable
+from pydantic import BaseModel
+
+RESET = "\033[0m"
+BOLD = "\033[1m"
+
+SM_COLOR = "\033[34m"
+SCHEMA_COLOR = "\033[35m"
+TOKEN_COLOR = "\033[36m"
+HIGHLIGHT_COLOR = "\033[93m"
+OK_COLOR = "\033[32m"
+ERROR_COLOR = "\033[31m"
+MUTED_COLOR = "\033[90m"
 
 
-class DebugPrinter:
-    RESET = "\033[0m"
-    BOLD = "\033[1m"
-
-    SM_COLOR = "\033[34m"
-    SCHEMA_COLOR = "\033[35m"
-    TOKEN_COLOR = "\033[36m"
-    HIGHLIGHT_COLOR = "\033[93m"
-    OK_COLOR = "\033[32m"
-    ERROR_COLOR = "\033[31m"
-    MUTED_COLOR = "\033[90m"
-
-    def __init__(self, enabled: bool = False) -> None:
-        self.enabled = enabled
+class DebugPrinter(BaseModel):
+    enabled: bool = False
 
     def _color(self, text: str, color: str) -> str:
-        return f"{color}{text}{self.RESET}"
+        """Wrap text in ANSI escape codes.
+
+        Args:
+            text: Plain text to colorize.
+            color: ANSI color prefix to apply.
+
+        Returns:
+            The formatted ANSI string.
+        """
+        return f"{color}{text}{RESET}"
 
     def _source_color(self, source: str) -> str:
+        """Return the display color associated with a debug source.
+
+        Args:
+            source: Debug source label such as ``"sm"`` or ``"schema"``.
+
+        Returns:
+            The ANSI color code used for that source.
+        """
         if source.lower() == "sm":
-            return self.SM_COLOR
-        return self.SCHEMA_COLOR
+            return SM_COLOR
+        return SCHEMA_COLOR
 
     def _format_expected(self, expected: object) -> str:
+        """Convert an expected-value container into readable debug text.
+
+        Args:
+            expected: Expected value or collection of values.
+
+        Returns:
+            A compact string representation suitable for logs.
+        """
         if expected is None:
             return "?"
         if isinstance(expected, str):
@@ -62,15 +87,24 @@ class DebugPrinter:
         matched: bool = False,
         note: str = "",
     ) -> None:
+        """Print a colored token validation line when debugging is enabled.
+
+        Args:
+            source: Validation source label.
+            token: Token text being reported.
+            valid: Whether the token is valid, invalid, or still pending.
+            matched: Whether this token is the one currently being examined.
+            note: Optional note appended to the log line.
+        """
         if not self.enabled:
             return
 
         source_label = self._color(source.upper(), self._source_color(source))
-        token_color = self.OK_COLOR if valid is True else self.ERROR_COLOR
+        token_color = OK_COLOR if valid is True else ERROR_COLOR
         if valid is None:
-            token_color = self.TOKEN_COLOR
+            token_color = TOKEN_COLOR
         if matched:
-            token_color = self.HIGHLIGHT_COLOR
+            token_color = HIGHLIGHT_COLOR
 
         status = "PENDING"
         if valid is True:
@@ -79,12 +113,14 @@ class DebugPrinter:
             status = "INVALID"
 
         line = (
-            f"{self._color(f'[{source_label}]', self.BOLD)} "
-            f"token={self._color(repr(token), token_color)} "
-            f"status={self._color(status, token_color)}"
+            f"{self._color(f'[{source_label}]', BOLD)} "
+            "token:"
+            f"{self._color(repr(token), token_color)} "
+            "status:"
+            f"{self._color(status, token_color)}"
         )
         if note:
-            line += f" note={self._color(note, self.MUTED_COLOR)}"
+            line += f" note={self._color(note, MUTED_COLOR)}"
         print(line)
 
     def match(
@@ -95,17 +131,29 @@ class DebugPrinter:
         actual: str,
         state: str,
     ) -> None:
+        """Print a mismatch between expected and observed input.
+
+        Args:
+            source: Validation source label.
+            expected: Allowed values at the current step.
+            actual: Actual character or token received.
+            state: State-machine or schema state name.
+        """
         if not self.enabled:
             return
 
         source_label = self._color(source.upper(), self._source_color(source))
-        expected_text = self._color(self._format_expected(expected), self.OK_COLOR)
-        actual_text = self._color(repr(actual), self.ERROR_COLOR)
-        state_text = self._color(state, self.MUTED_COLOR)
+        expected_text = self._color(self._format_expected(expected), OK_COLOR)
+        actual_text = self._color(repr(actual), ERROR_COLOR)
+        state_text = self._color(state, MUTED_COLOR)
         print(
-            f"{self._color(f'[{source_label}]', self.BOLD)} "
-            f"expected={expected_text} actual={actual_text} "
-            f"state={state_text}"
+            f"{self._color(f'[{source_label}]', BOLD)} "
+            "expected:"
+            f"{expected_text}"
+            "actual:"
+            f"{actual_text} "
+            "state:"
+            f"{state_text}"
         )
 
     def step(
@@ -117,16 +165,31 @@ class DebugPrinter:
         schema_phase: str,
         buffer: str,
     ) -> None:
+        """Print a one-line summary for the current decoding step.
+
+        Args:
+            token_index: One-based position of the generated token.
+            token: Token selected at this step.
+            sm_state: Current JSON state-machine state.
+            schema_phase: Current semantic schema phase.
+            buffer: Buffered text being accumulated inside a JSON string or
+                literal.
+        """
         if not self.enabled:
             return
 
         print(
-            f"{self._color('[STEP]', self.BOLD)} "
-            f"idx={self._color(str(token_index), self.HIGHLIGHT_COLOR)} "
-            f"token={self._color(repr(token), self.TOKEN_COLOR)} "
-            f"sm={self._color(sm_state, self.SM_COLOR)} "
-            f"schema={self._color(schema_phase, self.SCHEMA_COLOR)} "
-            f"buffer={self._color(repr(buffer), self.MUTED_COLOR)}"
+            f"{self._color('[STEP]', BOLD)} "
+            "index:"
+            f"{self._color(str(token_index), HIGHLIGHT_COLOR)} "
+            "token:"
+            f"{self._color(repr(token), TOKEN_COLOR)} "
+            "State Machine:"
+            f"{self._color(sm_state, SM_COLOR)} "
+            "Schema:"
+            f"{self._color(schema_phase, SCHEMA_COLOR)} "
+            "buffer:"
+            f"{self._color(repr(buffer), MUTED_COLOR)}"
         )
 
     def no_valid_token(
@@ -138,32 +201,60 @@ class DebugPrinter:
         allowed_chars: Iterable[str],
         allowed_strings: object,
     ) -> None:
+        """Print a failure report when constrained decoding gets stuck.
+
+        Args:
+            sm_state: Current JSON state-machine state.
+            schema_phase: Current semantic schema phase.
+            buffer: Buffered partial token content.
+            allowed_chars: Characters still accepted by the state machine.
+            allowed_strings: Strings or literals still accepted by the schema.
+        """
         if not self.enabled:
             return
 
         print(
-            f"{self._color('[ERROR]', self.BOLD)} "
+            f"{self._color('[ERROR]', BOLD)} "
             f"no valid token available "
-            f"sm={self._color(sm_state, self.SM_COLOR)} "
-            f"schema={self._color(schema_phase, self.SCHEMA_COLOR)} "
-            f"buffer={self._color(repr(buffer), self.MUTED_COLOR)}"
+            "State Machine"
+            f"{self._color(sm_state, SM_COLOR)} "
+            "Schema:"
+            f"{self._color(schema_phase, SCHEMA_COLOR)} "
+            "buffer:"
+            f"{self._color(repr(buffer), MUTED_COLOR)}"
         )
         print(
             f"  expected sm chars"
-            f"{self._color(self._format_expected(allowed_chars), self.OK_COLOR)}"
+            f"{self._color(self._format_expected(allowed_chars), OK_COLOR)}"
         )
         print(
             f"  expected schema"
-            f"{self._color(self._format_expected(allowed_strings), self.OK_COLOR)}"
+            f"{self._color(self._format_expected(allowed_strings), OK_COLOR)}"
         )
 
 
 def debug_token(token: str, in_sm: bool, is_valid: bool) -> None:
+    """Print a quick token validation message for ad-hoc debugging.
+
+    Args:
+        token: Token being inspected.
+        in_sm: Whether the token belongs to the state-machine side.
+        is_valid: Whether the token passed validation.
+    """
     printer = DebugPrinter(enabled=True)
     printer.token("sm" if in_sm else "schema", token, valid=is_valid)
 
 
-def debug_progress(tokens: list[str], current_index: int, is_valid: list[bool]) -> None:
+def debug_progress(
+    tokens: list[str], current_index: int, is_valid: list[bool]
+) -> None:
+    """Print validation status for a token sequence.
+
+    Args:
+        tokens: Tokens to display in order.
+        current_index: Index of the token currently highlighted.
+        is_valid: Per-token validity flags aligned with ``tokens``.
+    """
     printer = DebugPrinter(enabled=True)
     for i, tok in enumerate(tokens):
         printer.token(

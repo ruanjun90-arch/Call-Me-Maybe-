@@ -7,50 +7,39 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/05/16 11:05:40 by junruan             #+#    #+#            #
-#   Updated: 2026/06/07 08:54:27 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/21 21:15:22 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
-import json
+from pydantic import BaseModel, ConfigDict
+
 from src.json_state import JSONState, JSONStateMachine, WHITESPACE
 from src.schema_validator import SchemaGuide, SchemaPhase
 
 
-class TokenFilter:
-    """Token-level filter that masks logits for illegal or incompatible tokens.
+class TokenFilter(BaseModel):
+    model_config = ConfigDict(arbitrary_types_allowed=True)
 
-    The filter uses a vocabulary JSON (token->id mapping) to map token ids
-    back to strings and determine which tokens are valid given the current
-    JSON parsing `sm` and schema guide.
-
-    Attributes:
-        vocab_size: Number of tokens in the vocabulary.
-        id_to_token: Mapping from token id to token string.
-        first_char_to_ids: Mapping from first character to candidate ids.
-    """
-    def __init__(self, vocab_path: str) -> None:
-        with open(vocab_path, "r", encoding="utf-8") as file:
-            vocab = json.load(file)
-            self.vocab_size = len(vocab)
-            self.id_to_token = {
-                token_id: token_str for token_str, token_id in vocab.items()
-            }
-
-        self.first_char_to_ids: dict[str, list[int]] = {}
-        for token_id, token_str in self.id_to_token.items():
-            if token_str:
-                first = token_str[0]
-                if first not in self.first_char_to_ids:
-                    self.first_char_to_ids[first] = []
-                self.first_char_to_ids[first].append(token_id)
+    vocab_size: int
+    id_to_token: dict[int, str]
+    first_char_to_ids: dict[str, list[int]]
 
     def is_token_legal(
         self,
         token_str: str,
         sm: JSONStateMachine
     ) -> bool:
+        """Check whether a token keeps the JSON state machine valid.
 
-        working = sm.copy()
+        Args:
+            token_str: Candidate token text from the vocabulary.
+            sm: Current JSON state machine.
+
+        Returns:
+            ``True`` if every character in the token is legal, otherwise
+            ``False``.
+        """
+        working = sm.model_copy(deep=True)
         for char in token_str:
             if not working.feed_char(char):
                 return False
@@ -63,9 +52,21 @@ class TokenFilter:
         schema: SchemaGuide,
         buffer: str
     ) -> bool:
+        """Check whether a token is semantically compatible with the schema.
 
-        sm_working = sm.copy()
-        schema_working = schema.copy()
+        Args:
+            token_str: Candidate token text from the vocabulary.
+            sm: Current JSON state machine.
+            schema: Current schema guide.
+            buffer: Buffered partial string or literal content.
+
+        Returns:
+            ``True`` if the token can be consumed without violating schema
+            expectations, otherwise ``False``.
+        """
+        sm_working = sm.model_copy(deep=True)
+        schema_working = schema.model_copy()
+        schema_working.remaining_params = list(schema.remaining_params)
 
         for index, char in enumerate(token_str):
             old_state = sm_working.state
@@ -121,20 +122,32 @@ class TokenFilter:
                 JSONState.KEY_INSIDE,
                 JSONState.STRING_VALUE_INSIDE
             ):
-                if old_state == JSONState.KEY_INSIDE and isinstance(allowed, list) and not allowed and char != '"':
+                if (
+                    (old_state == JSONState.KEY_INSIDE)
+                    and isinstance(allowed, list)
+                    and not allowed and char != '"'
+                ):
                     return False
                 if new_state == old_state:
                     buffer += char
 
-                    if old_state == JSONState.STRING_VALUE_INSIDE and isinstance(allowed, list) and not allowed:
+                    if (
+                        (old_state == JSONState.STRING_VALUE_INSIDE)
+                        and isinstance(allowed, list) and not allowed
+                    ):
                         continue
 
                     if isinstance(allowed, list):
-
-                        if not any(value.startswith(buffer) for value in allowed):
+                        if not any(
+                            value.startswith(buffer) for value in allowed
+                        ):
                             return False
                 else:
-                    if isinstance(allowed, list) and not (old_state == JSONState.STRING_VALUE_INSIDE and not allowed):
+                    is_free_string = (
+                        old_state == JSONState.STRING_VALUE_INSIDE
+                        and not allowed
+                    )
+                    if isinstance(allowed, list) and not is_free_string:
                         if buffer == "":
                             return False
                         if buffer not in allowed:
