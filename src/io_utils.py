@@ -7,7 +7,7 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/05/09 19:48:08 by junruan             #+#    #+#            #
-#   Updated: 2026/05/09 19:56:36 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/21 14:14:51 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
@@ -25,5 +25,12 @@ def load_json_file(path: Path) -> Any:
     Returns:
         The parsed JSON content (could be dict, list, etc.).
     """
-    with path.open("r", encoding="utf-8") as file:
-        return json.load(file)
+    try:
+        with path.open("r", encoding="utf-8") as file:
+            return json.load(file)
+    except FileNotFoundError:
+        raise FileNotFoundError("Cannot find the file.")
+    except json.decoder.JSONDecodeError:
+        print(f"Error: File '{path}' contains invalid JSON.")
+        raise
+
