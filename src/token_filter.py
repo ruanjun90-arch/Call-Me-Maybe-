@@ -7,7 +7,7 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/05/16 11:05:40 by junruan             #+#    #+#            #
-#   Updated: 2026/06/21 21:15:22 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/21 23:13:59 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
@@ -39,7 +39,7 @@ class TokenFilter(BaseModel):
             ``True`` if every character in the token is legal, otherwise
             ``False``.
         """
-        working = sm.model_copy(deep=True)
+        working = sm.model_copy()
         for char in token_str:
             if not working.feed_char(char):
                 return False
@@ -64,7 +64,7 @@ class TokenFilter(BaseModel):
             ``True`` if the token can be consumed without violating schema
             expectations, otherwise ``False``.
         """
-        sm_working = sm.model_copy(deep=True)
+        sm_working = sm.model_copy()
         schema_working = schema.model_copy()
         schema_working.remaining_params = list(schema.remaining_params)
 

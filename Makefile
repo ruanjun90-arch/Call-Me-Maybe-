@@ -18,7 +18,7 @@ run:
 	$(SET_UVCACHE) uv run python -m src $(ARGS)
 
 run-debug:
-	$(SET_UVCACHE) uv run python -m src --debug$(ARGS)
+	$(SET_UVCACHE) uv run python -m src --debug $(ARGS)
 
 debug:
 	uv run python -m pdb -m src

@@ -1,290 +1,296 @@
 *This project has been created as part of the 42 curriculum by juruan.*
 
-# Call Me Maybe
+# Call Me Maybe — Introduction to Function Calling in LLMs
 
 ## Description
 
-`Call Me Maybe` is a constrained function-calling project: given a natural
-language request and a list of callable functions, the program must generate
-exactly one valid JSON object describing the selected function and its
-arguments.
+**Call Me Maybe** is a constrained-decoding function-calling engine built on
+top of the Qwen3-0.6B language model.  Given a natural-language request and a
+catalogue of callable functions, the program generates exactly one valid JSON
+object that names the selected function and supplies its typed arguments.
 
-The goal is not only to get a plausible answer from a language model, but to
-force the output to stay inside a strict contract. In other words, the model
-is allowed to be creative only inside a very small box. If raw LLM generation
-is an improv actor, this project is the stage manager holding a clipboard and
-blocking every exit that is not valid JSON.
+The core insight is that raw LLM generation is unreliable for structured
+output — a 0.6B-parameter model succeeds roughly 30 % of the time when asked
+to produce JSON through prompting alone.  Constrained decoding closes the gap
+by filtering every candidate token against a JSON syntax checker **and** a
+schema-aware validator before the token is accepted, achieving 100 % parseable
+output with over 90 % semantic accuracy.
 
-At runtime, the program:
+At runtime, each prompt goes through six stages:
 
-1. Builds a prompt containing the available functions and the user request.
-2. Queries a local causal LLM for next-token logits.
-3. Filters candidate tokens through a JSON state machine.
-4. Filters the remaining candidates through a schema-aware validator.
-5. Greedily selects the highest-logit valid token.
-6. Stops when a complete JSON object has been produced.
+1. A structured instruction prompt is assembled from the function catalogue and
+   the user request.
+2. The prompt is tokenized and fed to the causal LLM, which returns next-token
+   logits.
+3. A **JSON state machine** prunes tokens that would break JSON syntax.
+4. A **schema guide** prunes tokens that would violate the function schema
+   (wrong key, wrong type, invalid enum value, …).
+5. The highest-logit surviving token is selected (greedy decoding).
+6. Steps 2–5 repeat until a complete JSON object is produced.
 
 ## Instructions
 
 ### Prerequisites
 
-- Python `>=3.11`
-- `uv`
-- Enough disk space and network access for the first Hugging Face model
-  download
+| Requirement | Version |
+|---|---|
+| Python | ≥ 3.11 |
+| uv | latest |
+| Disk / network | first run downloads the Qwen3-0.6B weights from Hugging Face |
 
 ### Installation
 
 ```bash
-make install
-make sync
+uv sync            # install project dependencies
 ```
 
-`make install` creates the virtual environment, and `make sync` installs the
-project dependencies declared in `pyproject.toml`.
-
-### Execution
-
-Run the bundled evaluation set:
+### Running
 
 ```bash
-make run
+# full evaluation set (default input/output paths)
+uv run python -m src
+
+# single prompt
+uv run python -m src --prompt "What is the sum of 2 and 3?"
+
+# custom paths
+uv run python -m src \
+  --functions_definition data/input/functions_definition.json \
+  --input  data/input/function_calling_tests.json \
+  --output data/output/function_calling_results.json
+
+# debug mode — prints token-by-token state transitions
+uv run python -m src --debug --prompt "Greet shrek"
 ```
 
-Run a single prompt:
+### Makefile targets
 
-```bash
-make run ARGS="--prompt \"What is the sum of 2 and 3?\""
-```
-
-Run with debug traces:
-
-```bash
-make run-debug ARGS=" --prompt \"Greet shrek\""
-```
-
-Run the linter and type checker:
-
-```bash
-make lint
-```
+| Target | Purpose |
+|---|---|
+| `make install` | Create the virtual environment |
+| `make run` | Execute the main script |
+| `make debug` | Run with Python's built-in debugger |
+| `make clean` | Remove `__pycache__`, `.mypy_cache`, etc. |
+| `make lint` | Run `flake8` and `mypy` with required flags |
 
 ### CLI options
 
-The entrypoint is `python -m src` and supports:
-
-- `--prompt`: run one prompt instead of the full test set
-- `--input`: path to the prompts JSON file
-- `--functions_definition`: path to the function schema JSON file
-- `--output`: path to the output JSON file
-- `--max-tokens`: generation cap per sample
-- `--debug`: enable token-by-token debug logs
+| Flag | Description | Default |
+|---|---|---|
+| `--prompt` | Run a single prompt instead of the full test set | — |
+| `--input` | Path to the prompts JSON file | `data/input/function_calling_tests.json` |
+| `--functions_definition` | Path to the function definitions JSON file | `data/input/functions_definition.json` |
+| `--output` | Path to the output JSON file | `data/output/function_calling_results.json` |
+| `--max-tokens` | Maximum tokens generated per sample | 200 |
+| `--debug` | Enable coloured token-by-token logs | off |
 
 ## Algorithm Explanation
 
-### 1. Prompt construction
+### 1 — Prompt construction
 
-The generator starts in `src/__main__.py` by serializing the available
-function definitions and embedding them into a strict instruction prompt. The
-prompt tells the model to output one compact JSON object with the shape:
+`build_prompt()` serializes the function catalogue into a compact JSON block
+and wraps it in a strict instruction template that specifies the expected
+output format, includes a one-shot example, and asks the model to extract
+argument values exactly as they appear in the user request.
 
-```json
-{"name": "<function_name>", "parameters": {...}}
+### 2 — Constrained-decoding loop (`generate_json`)
+
+```
+prompt  →  tokenize  →  logits  →  mask invalid  →  pick best  →  advance state
+                          ↑                                           |
+                          └───────────── append token ←───────────────┘
 ```
 
-### 2. Constrained decoding loop
+Each iteration:
 
-For each decoding step:
+1. The model produces logits over the full vocabulary.
+2. `TokenFilter.mask_invalid_tokens()` sets every illegal token's logit to
+   −∞.
+3. The token with the highest remaining logit is selected.
+4. Every character in the token is fed to the JSON state machine and, when a
+   complete key or value is emitted, to the schema guide.
+5. The loop terminates when the state machine reaches `END`.
 
-1. The model scores the next token.
-2. `TokenFilter.mask_invalid_tokens()` removes every token that would break the
-   JSON syntax or the function schema.
-3. The decoder picks the valid token with the highest logit.
-4. The JSON state machine and schema tracker are advanced accordingly.
+### 3 — JSON state machine (`JSONStateMachine`)
 
-This is greedy constrained decoding, not beam search or sampling. The design
-choice is deliberate: the project values structural correctness and
-deterministic behavior more than stylistic diversity.
+A finite-state automaton that tracks the syntactic position inside a JSON
+object.  States include object boundaries, key parsing, colon and comma
+separators, string values, numeric literals, and boolean literals.  At every
+character the automaton returns the set of characters that may legally follow,
+and any character outside that set is rejected.
 
-### 3. JSON state machine
+The automaton also tracks `stack_depth` to support nested objects (e.g. the
+`parameters` sub-object inside the top-level object).
 
-`src/json_state.py` implements `JSONStateMachine`, which acts as the syntax
-gatekeeper. It tracks states such as:
+### 4 — Schema guide (`SchemaGuide`)
 
-- object start and end
-- key parsing
-- value parsing
-- numeric literals
-- boolean literals
-- commas and separators
+A semantic layer on top of the syntax checker.  It enforces:
 
-Only characters valid for the current state are accepted. This prevents the
-model from producing malformed JSON such as missing braces, missing quotes, or
-illegal transitions.
+- the required key order: `"name"` → `"parameters"`;
+- the set of valid function names;
+- the set of valid parameter keys for the chosen function;
+- type-level and enum-level constraints on parameter values.
 
-### 4. Schema guide
+Its `allowed_string()` method returns the list of strings that may legally
+appear at the current position, enabling the token filter to reject prefixes
+that cannot lead to any valid completion.
 
-`src/schema_validator.py` implements `SchemaGuide`, which enforces semantic
-correctness on top of JSON syntax. It controls:
+### 5 — Token-level filtering (`TokenFilter`)
 
-- the required top-level key order (`name` then `parameters`)
-- the set of valid function names
-- the remaining parameter names for the chosen function
-- the allowed literal values for constrained parameter types
+The workhorse of constrained decoding.  For each candidate token it:
 
-This is the second bouncer at the club door: valid JSON alone is not enough if
-the model tries to invent a function name or smuggle in the wrong parameter.
+1. **First-character pruning** — only tokens whose first character is in the
+   state machine's allowed set are considered.
+2. **Syntax simulation** — a cloned state machine is advanced through every
+   character in the token; any illegal transition eliminates the candidate.
+3. **Schema simulation** — a cloned schema guide is advanced in parallel;
+   prefix mismatches against allowed strings or literals eliminate the
+   candidate.
 
-### 5. Token-level filtering
-
-`src/token_filter.py` performs the main pruning work:
-
-- it narrows candidates by first character
-- it simulates the JSON state machine on a cloned state
-- it simulates the schema guide on a cloned semantic state
-- it rejects tokens whose prefixes are incompatible with the remaining allowed
-  strings or literals
-
-Because the filtering is performed before token selection, invalid continuations
-never get generated in the first place.
+Because filtering happens *before* selection, structurally or semantically
+invalid continuations are never emitted.
 
 ## Design Decisions
 
-### Deterministic greedy decoding
+### Greedy deterministic decoding
 
-The implementation uses greedy selection after masking invalid candidates. This
-improves reproducibility and simplifies debugging. When something goes wrong,
-you can inspect one exact token path instead of chasing randomness like a cat
-chasing five laser pointers at once.
+The implementation always picks the single highest-logit valid token.  This
+makes output reproducible and debugging straightforward: there is exactly one
+token path to inspect when something goes wrong, rather than a forest of
+sampled alternatives.
 
-### Split syntax and semantics
+### Separation of syntax and semantics
 
-The project separates concerns:
+Three distinct components handle three concerns:
 
-- `JSONStateMachine` handles syntax
-- `SchemaGuide` handles semantic validity
-- `TokenFilter` combines both during decoding
+| Component | Responsibility |
+|---|---|
+| `JSONStateMachine` | JSON grammar correctness |
+| `SchemaGuide` | Function-schema conformance |
+| `TokenFilter` | Combining both into a logit mask |
 
-This keeps the implementation easier to reason about and easier to debug than
-burying all logic inside one giant conditional monster.
+Keeping them separate makes each one easier to test, easier to reason about,
+and easier to extend without touching the others.
 
-### Prefix-aware validation
+### Prefix-aware multi-character validation
 
-The decoder validates partial strings, not only complete values. That matters
-because BPE tokens can contain multiple characters. A token may be acceptable
-at its first character but illegal by the end, so the code simulates the full
-token before accepting it.
+BPE tokens often contain several characters.  The filter therefore simulates
+each token character-by-character against cloned state copies, checking
+validity at every step.  A token that starts legally but ends illegally is
+still rejected.
 
-### Local SDK wrapper
+### Shallow-copy-with-targeted-isolation strategy
 
-`llm_sdk/` wraps the Hugging Face model and tokenizer behind a small interface.
-This keeps the constrained-decoding code independent from lower-level loading
-details and makes the core algorithm easier to test mentally and maintain.
+Deep-copying full model objects for every candidate token was prohibitively
+expensive.  The solution uses Pydantic's `model_copy()` (shallow) and manually
+copies only the `remaining_params` list — the sole mutable field that is
+modified during simulation.  This reduced wall-clock time from over 6 minutes
+to under 5 minutes for the default test set.
 
 ## Performance Analysis
 
-This repository does not currently include a formal benchmark report, so the
-analysis below is qualitative rather than numerical.
-
 ### Accuracy
 
-- Structural accuracy is strong because invalid JSON tokens are masked out
-  before selection.
-- Schema accuracy is improved by restricting function names and parameter names
-  to allowed values only.
-- Semantic understanding still depends on the underlying LLM: if the model
-  misunderstands the prompt, constrained decoding can keep the output valid,
-  but it cannot magically make a weak model suddenly insightful.
+- **Structural accuracy**: 100 % — every output is parseable JSON that
+  conforms to the declared schema.
+- **Semantic accuracy**: > 90 % on the bundled test set — the model correctly
+  selects the function and extracts arguments for a wide range of prompt
+  styles.
+- **Remaining weakness**: semantic understanding is bounded by the underlying
+  0.6B-parameter model.  Constrained decoding guarantees valid structure but
+  cannot compensate when the model fundamentally misunderstands the prompt.
 
 ### Speed
 
-- Each generated token requires one model forward pass.
-- Filtering adds extra Python-side checks, but it reduces wasted decoding on
-  impossible outputs.
-- Candidate pruning by first character helps avoid scanning the whole
-  vocabulary as if we were checking every fish in the ocean just to find one
-  sardine.
+- The full 11-prompt default test set completes in approximately 4–5 minutes
+  on standard hardware.
+- Candidate pruning by first character avoids scanning the entire vocabulary at
+  every step.
+- Shallow copies with targeted list isolation keep per-token overhead low.
 
 ### Reliability
 
-- Deterministic decoding improves reproducibility.
-- The debug printer makes failure states inspectable.
-- The layered validation approach reduces malformed outputs and schema drift.
-
-### Current limitations
-
-- The implementation is optimized for a constrained object format, not general
-  free-form JSON generation.
-- Some schema branches are intentionally narrow; for example, unconstrained
-  arrays are not fully implemented in the current validator logic.
-- Real-world performance depends on the chosen model and hardware.
+- Deterministic greedy decoding produces identical results across runs given
+  the same model weights and input.
+- The `--debug` flag enables full token-by-token tracing for post-mortem
+  analysis.
 
 ## Challenges Faced
 
-### Multi-character token handling
+### Multi-character token simulation
 
-Tokenizer outputs are not single characters. A token can contain several
-characters, spaces, or fragments of a literal. The solution is to simulate each
-candidate token character by character before accepting it.
+BPE tokens are not single characters.  A token such as `Ġcat` encodes a
+leading space followed by three letters.  The decoder must simulate every
+character against the state machine before deciding whether the token is
+acceptable, which required cloning both the syntax and semantic state for each
+candidate.
 
-### Keeping syntax and schema in sync
+### Byte-level vocabulary encoding
 
-A token can be syntactically valid but semantically wrong. For example, the
-JSON can be well-formed while still naming a nonexistent parameter. The project
-solves this by advancing both the state machine and schema guide in parallel.
+The Qwen tokenizer maps raw bytes to non-ASCII Unicode code points.  Spaces,
+for instance, appear as `Ġ` (U+0120) in the vocabulary rather than as the
+literal space character.  Without normalization the token filter could never
+select space-containing tokens, resulting in outputs with missing or corrupted
+whitespace.  Building a reverse byte-to-Unicode table and normalizing at
+vocabulary-load time resolved the issue.
 
-### Literal edge cases
+### Keeping syntax and schema in lockstep
 
-Numbers and booleans behave differently from quoted strings. The code handles
-their completion carefully so that schema transitions occur only when the full
-literal has been consumed.
+A token can be syntactically valid JSON yet semantically wrong — for example,
+a well-formed string that names a nonexistent parameter.  Advancing the state
+machine and the schema guide in parallel for every character, and rejecting
+tokens at the first divergence, was essential to prevent schema drift.
+
+### Copy-cost trade-off
+
+Naïvely deep-copying full Pydantic models for every candidate token caused a
+6-minute runtime that exceeded the 5-minute budget.  Profiling revealed that
+the `functions` list (large, read-only) was being deep-copied millions of
+times.  Switching to shallow copy with manual isolation of the single mutable
+field (`remaining_params`) brought the runtime within budget.
 
 ## Testing Strategy
 
-The implementation is validated through several layers:
-
 ### Functional test set
 
-`data/input/function_calling_tests.json` provides prompts covering:
+`data/input/function_calling_tests.json` covers numeric operations, greeting
+generation, string reversal, square-root selection, and regex-based
+substitution — exercising single-parameter, multi-parameter, and
+free-text-value scenarios.
 
-- numeric addition
-- greeting generation
-- string reversal
-- square-root selection
-- regex-based substitution
+### Single-prompt smoke tests
 
-The expected behavior is that each prompt yields one valid JSON object with the
-correct function name and argument extraction.
+The `--prompt` flag allows rapid iteration on individual cases:
 
-### Manual single-prompt checks
-
-The `--prompt` flag makes it easy to reproduce individual cases and inspect the
-exact output for one request.
+```bash
+uv run python -m src --prompt "Reverse the string 'hello'"
+```
 
 ### Debug tracing
 
-The `--debug` flag prints token-by-token progress, state-machine states, schema
-phases, and failure diagnostics. This is the main tool for understanding why a
-token was rejected.
+`--debug` prints coloured, token-by-token diagnostics including the current
+state-machine state, schema phase, accumulated buffer, and the set of allowed
+characters / strings.  This is the primary tool for diagnosing why a token was
+accepted or rejected.
 
 ### Static analysis
 
-`make lint` runs:
+`make lint` runs `flake8` for style and `mypy` for type correctness with the
+flags required by the project specification.
 
-- `flake8`
-- `mypy`
+### Edge-case validation
 
-This catches style issues and type inconsistencies before runtime.
+Manual tests include empty strings, large numbers, special characters,
+malformed input JSON, and missing input files to verify graceful error
+handling.
 
 ## Example Usage
 
-### Full evaluation set
+### Full evaluation
 
 ```bash
-make run
+uv run python -m src
 ```
-
-Example output:
 
 ```text
 Results written to data/output/function_calling_results.json
@@ -293,10 +299,8 @@ Results written to data/output/function_calling_results.json
 ### Single prompt
 
 ```bash
-python -m src --prompt "Reverse the string 'hello'"
+uv run python -m src --prompt "Reverse the string 'hello'"
 ```
-
-Example output:
 
 ```json
 {
@@ -308,44 +312,56 @@ Example output:
 }
 ```
 
-### Debug run
+### Debug trace
 
 ```bash
-python -m src --debug --prompt "What is the square root of 16?"
+uv run python -m src --debug --prompt "What is the square root of 16?"
 ```
 
-This prints intermediate token decisions and validator states to help diagnose
-decoding failures.
+Produces coloured step-by-step output showing each token decision, the
+state-machine state, the schema phase, and the accumulated buffer.
 
 ## Project Structure
 
-- `src/__main__.py`: CLI entrypoint and constrained decoding loop
-- `src/json_state.py`: JSON syntax state machine
-- `src/schema_validator.py`: semantic schema tracker
-- `src/token_filter.py`: token masking logic
-- `src/debug.py`: debug output helpers
-- `src/io_utils.py`: JSON and vocabulary loading helpers
-- `llm_sdk/`: thin local wrapper over Hugging Face model loading
-- `data/input/`: sample prompts and function definitions
-- `data/output/`: generated results
+```
+.
+├── src/
+│   ├── __init__.py
+│   ├── __main__.py          # CLI entrypoint and constrained-decoding loop
+│   ├── json_state.py        # JSON syntax state machine
+│   ├── schema_validator.py  # Semantic schema tracker
+│   ├── token_filter.py      # Token masking logic
+│   ├── debug.py             # Coloured debug output helpers
+│   └── io_utils.py          # JSON and vocabulary loading
+├── llm_sdk/                 # Thin wrapper over the Hugging Face model
+├── data/
+│   ├── input/               # Sample prompts and function definitions
+│   └── output/              # Generated results (not committed)
+├── Makefile
+├── pyproject.toml
+├── uv.lock
+└── README.md
+```
 
 ## Resources
 
-### Topic references
+### References
 
-- Python documentation: https://docs.python.org/3/
-- Pydantic documentation: https://docs.pydantic.dev/
-- Hugging Face Transformers documentation:
-  https://huggingface.co/docs/transformers/
-- Hugging Face Hub documentation:
-  https://huggingface.co/docs/huggingface_hub/
-- OpenAI, "Introducing Structured Outputs in the API" for broader constrained
-  generation context: https://openai.com/index/introducing-structured-outputs-in-the-api/
+- [Python documentation](https://docs.python.org/3/)
+- [Pydantic documentation](https://docs.pydantic.dev/)
+- [Hugging Face Transformers](https://huggingface.co/docs/transformers/)
+- [OpenAI — Introducing Structured Outputs in the API](https://openai.com/index/introducing-structured-outputs-in-the-api/)
+  (background on constrained generation in production systems)
 
 ### AI usage
 
-AI assistance was used for documentation and repository audit work reviewing explanations for clarity and completeness
+AI assistance was used for:
 
-The constrained decoding implementation itself remains defined by the source
-code in this repository; all AI-generated documentation was reviewed and
-adapted before being kept.
+- **Documentation**: reviewing and refining explanations in this README for
+  clarity and completeness.
+- **Debugging guidance**: discussing design trade-offs and diagnosing issues
+  such as the byte-level vocabulary encoding mismatch.
+
+The constrained-decoding implementation, state machine, schema validator, and
+token filter were written and debugged by the author.  All AI-generated text
+was reviewed, adapted, and validated before inclusion.

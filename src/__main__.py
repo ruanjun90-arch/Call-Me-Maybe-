@@ -7,7 +7,7 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/06/02 08:22:44 by junruan             #+#    #+#            #
-#   Updated: 2026/06/21 20:43:46 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/22 14:32:22 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
@@ -292,6 +292,20 @@ def run_single_prompt(
         debug=debug,
     )
     result_dict = json.loads(result)
+
+    chosen = next(
+        f for f in functions_definition if f["name"] == result_dict["name"]
+    )
+
+    params_schema = chosen["parameters"]
+    assert isinstance(params_schema, dict)
+    for key, value in result_dict["parameters"].items():
+        param_type = params_schema[key]["type"]
+        if param_type == "number":
+            result_dict["parameters"][key] = float(value)
+        elif param_type == "integer":
+            result_dict["parameters"][key] = int(value)
+
     return {
         "prompt": prompt,
         "name": result_dict["name"],
@@ -343,48 +357,55 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    model = Small_LLM_Model()
-    vocab_path = Path(model.get_path_to_vocab_file())
-    vocab_size, id_to_token, first_char_to_ids = load_vocabulary(vocab_path)
-    token_filter = TokenFilter(
-        vocab_size=vocab_size,
-        id_to_token=id_to_token,
-        first_char_to_ids=first_char_to_ids,
-    )
-    functions_definition = load_json_file(args.functions_definition)
-    debug = DebugPrinter(enabled=args.debug)
-
-    if args.prompt is not None:
-        payload = run_single_prompt(
-            model,
-            token_filter,
-            functions_definition,
-            args.prompt,
-            args.max_tokens,
-            debug=debug,
+    try:
+        model = Small_LLM_Model()
+        vocab_path = Path(model.get_path_to_vocab_file())
+        vocab_size, id_to_token, first_char_to_ids = load_vocabulary(vocab_path)
+        token_filter = TokenFilter(
+            vocab_size=vocab_size,
+            id_to_token=id_to_token,
+            first_char_to_ids=first_char_to_ids,
         )
-        print(json.dumps(payload, ensure_ascii=False, indent=2))
-        return
+        functions_definition = load_json_file(args.functions_definition)
+        debug = DebugPrinter(enabled=args.debug)
 
-    tests = load_json_file(args.input)
-    results: list[dict[str, str]] = []
-    for item in tests:
-        prompt = item["prompt"]
-        results.append(
-            run_single_prompt(
+        if args.prompt is not None:
+            payload = run_single_prompt(
                 model,
                 token_filter,
                 functions_definition,
-                prompt,
+                args.prompt,
                 args.max_tokens,
                 debug=debug,
             )
-        )
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+            return
 
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    with args.output.open("w", encoding="utf-8") as f:
-        json.dump(results, f, ensure_ascii=False, indent=2)
-    print(f"Results written to {args.output}")
+        tests = load_json_file(args.input)
+        results: list[dict[str, str]] = []
+        for item in tests:
+            prompt = item["prompt"]
+            results.append(
+                run_single_prompt(
+                    model,
+                    token_filter,
+                    functions_definition,
+                    prompt,
+                    args.max_tokens,
+                    debug=debug,
+                )
+            )
+
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        with args.output.open("w", encoding="utf-8") as f:
+            json.dump(results, f, ensure_ascii=False, indent=2)
+        print(f"Results written to {args.output}")
+    except FileNotFoundError as e:
+        print(f"Error: {e}")
+    except json.JSONDecodeError as e:
+        print(f"Error: {e}")
+    except Exception as e:
+        print(f"Error: {e}")
 
 
 if __name__ == "__main__":
