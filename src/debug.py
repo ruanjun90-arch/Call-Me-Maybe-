@@ -7,7 +7,7 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/06/05 09:17:02 by junruan             #+#    #+#            #
-#   Updated: 2026/06/21 19:49:28 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/22 15:34:00 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
@@ -19,13 +19,13 @@ from pydantic import BaseModel
 RESET = "\033[0m"
 BOLD = "\033[1m"
 
-SM_COLOR = "\033[34m"
-SCHEMA_COLOR = "\033[35m"
-TOKEN_COLOR = "\033[36m"
-HIGHLIGHT_COLOR = "\033[93m"
-OK_COLOR = "\033[32m"
-ERROR_COLOR = "\033[31m"
-MUTED_COLOR = "\033[90m"
+SM_COLOR = "\033[34m"  # 蓝色
+SCHEMA_COLOR = "\033[35m"  # 紫色
+TOKEN_COLOR = "\033[36m"  # 青色
+HIGHLIGHT_COLOR = "\033[93m"  # 亮黄
+OK_COLOR = "\033[32m"  # 绿色
+ERROR_COLOR = "\033[31m"  # 红色
+MUTED_COLOR = "\033[90m"  # 灰色
 
 
 class DebugPrinter(BaseModel):
@@ -104,7 +104,7 @@ class DebugPrinter(BaseModel):
         if valid is None:
             token_color = TOKEN_COLOR
         if matched:
-            token_color = HIGHLIGHT_COLOR
+            token_color = OK_COLOR
 
         status = "PENDING"
         if valid is True:
@@ -181,7 +181,7 @@ class DebugPrinter(BaseModel):
         print(
             f"{self._color('[STEP]', BOLD)} "
             "index:"
-            f"{self._color(str(token_index), HIGHLIGHT_COLOR)} "
+            f"{self._color(str(token_index), TOKEN_COLOR)} "
             "token:"
             f"{self._color(repr(token), TOKEN_COLOR)} "
             "State Machine:"
@@ -221,7 +221,7 @@ class DebugPrinter(BaseModel):
             "Schema:"
             f"{self._color(schema_phase, SCHEMA_COLOR)} "
             "buffer:"
-            f"{self._color(repr(buffer), MUTED_COLOR)}"
+            f"{self._color(repr(buffer), OK_COLOR)}"
         )
         print(
             f"  expected sm chars"
