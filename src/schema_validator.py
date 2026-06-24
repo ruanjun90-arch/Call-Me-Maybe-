@@ -7,7 +7,7 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/06/02 08:22:54 by junruan             #+#    #+#            #
-#   Updated: 2026/06/21 20:21:51 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/24 22:09:16 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
@@ -42,6 +42,36 @@ class SchemaGuide(BaseModel):
             A cloned ``SchemaGuide`` instance with independent mutable state.
         """
         return self.model_copy(deep=True)
+
+    def save_state(self) -> tuple[
+        SchemaPhase, dict[str, Any] | None, list[str], str
+    ]:
+        """Snapshot mutable fields for fast save/restore.
+
+        Returns:
+            A tuple of all mutable state fields.
+        """
+        return (
+            self.phase,
+            self.chosen_function,
+            list(self.remaining_params),
+            self.current_key,
+        )
+
+    def restore_state(self, snapshot: tuple[
+        SchemaPhase, dict[str, Any] | None, list[str], str
+    ]) -> None:
+        """Restore mutable fields from a snapshot.
+
+        Args:
+            snapshot: A tuple previously returned by ``save_state``.
+        """
+        (
+            self.phase,
+            self.chosen_function,
+            self.remaining_params,
+            self.current_key,
+        ) = snapshot
 
     def allowed_string(self) -> Any:
         """Return allowed string tokens for the current schema phase.

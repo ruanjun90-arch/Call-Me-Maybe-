@@ -7,7 +7,7 @@
 #   By: junruan <junruan@student.42.fr>              +#+  +:+       +#+       #
 #                                                  +#+#+#+#+#+   +#+          #
 #   Created: 2026/05/14 22:49:28 by junruan             #+#    #+#            #
-#   Updated: 2026/06/21 21:02:28 by junruan            ###   ########.fr      #
+#   Updated: 2026/06/24 22:08:38 by junruan            ###   ########.fr      #
 #                                                                             #
 # ########################################################################### #
 
@@ -50,6 +50,42 @@ class JSONStateMachine(BaseModel):
     in_string_escape: bool = False
     bool_target: str | None = None
     bool_index: int = 0
+
+    def save_state(self) -> tuple[
+        JSONState, int, str, str, bool, str | None, int
+    ]:
+        """Snapshot mutable fields for fast save/restore.
+
+        Returns:
+            A tuple of all mutable state fields.
+        """
+        return (
+            self.state,
+            self.stack_depth,
+            self.key_buffer,
+            self.value_buffer,
+            self.in_string_escape,
+            self.bool_target,
+            self.bool_index,
+        )
+
+    def restore_state(self, snapshot: tuple[
+        JSONState, int, str, str, bool, str | None, int
+    ]) -> None:
+        """Restore mutable fields from a snapshot.
+
+        Args:
+            snapshot: A tuple previously returned by ``save_state``.
+        """
+        (
+            self.state,
+            self.stack_depth,
+            self.key_buffer,
+            self.value_buffer,
+            self.in_string_escape,
+            self.bool_target,
+            self.bool_index,
+        ) = snapshot
 
     def allowed_chars(self) -> set[str]:
         """Return the set of characters legal in the current JSON state.
